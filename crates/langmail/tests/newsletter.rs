@@ -165,3 +165,11 @@ fn test_newsletter_notion_page_invite_not_newsletter() {
     let result = preprocess(NOTION_INVITE).unwrap();
     assert!(!result.is_newsletter);
 }
+
+// List-Unsubscribe-Post alone → true (mail-parser parses it as a named header)
+#[test]
+fn test_newsletter_list_unsubscribe_post() {
+    let raw = make_eml(&[("List-Unsubscribe-Post", "List-Unsubscribe=One-Click")]);
+    let result = preprocess(&raw).unwrap();
+    assert!(result.is_newsletter);
+}
