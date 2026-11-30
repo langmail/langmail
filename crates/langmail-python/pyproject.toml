@@ -20,5 +20,10 @@ classifiers = [
     "Programming Language :: Python :: 3.13",
 ]
 
+[project.urls]
+Homepage = "https://docs.langmail.me/library"
+Documentation = "https://docs.langmail.me/library"
+Repository = "https://github.com/langmail/langmail"
+
 [tool.maturin]
 features = ["pyo3/extension-module"]

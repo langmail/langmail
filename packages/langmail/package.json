@@ -36,9 +36,10 @@
 		"napi"
 	],
 	"license": "MIT OR Apache-2.0",
+	"homepage": "https://docs.langmail.me/library",
 	"repository": {
 		"type": "git",
-		"url": "git+https://github.com/usemarbles/langmail.git"
+		"url": "git+https://github.com/langmail/langmail.git"
 	},
 	"engines": {
 		"node": ">= 18"
