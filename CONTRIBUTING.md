@@ -8,12 +8,12 @@ Thanks for your interest in contributing! This guide covers the dev setup and th
 - `crates/langmail-node/` — Node.js bindings via [napi-rs](https://napi.rs/)
 - `crates/langmail-python/` — Python bindings via [PyO3](https://pyo3.rs/) / [maturin](https://www.maturin.rs/)
 - `packages/langmail/` — the published npm package (contains the committed, generated `index.js` + `index.d.ts`)
-- `docs/` — [Zensical](https://zensical.org/) documentation source, deployed to [langmail.dev](https://langmail.dev)
+- The library docs live on [docs.langmail.me/library](https://docs.langmail.me/library); their source is `docs/` in [`langmail/langmail-mcp`](https://github.com/langmail/langmail-mcp)
 
 ## Dev setup
 
 ```bash
-git clone https://github.com/usemarbles/langmail.git
+git clone https://github.com/langmail/langmail.git
 cd langmail
 cargo build --workspace
 ```
@@ -70,11 +70,4 @@ Use [Conventional Commits](https://www.conventionalcommits.org/) — the changel
 
 ## Documentation
 
-Requires [`uv`](https://docs.astral.sh/uv/) — the `make` targets invoke `uvx` to run [Zensical](https://zensical.org/) without a manual install.
-
-```bash
-make docs        # Build the site into ./site/
-make serve-docs  # Serve locally with live reload
-```
-
-Docs deploy from `main` via [`.github/workflows/docs.yml`](./.github/workflows/docs.yml).
+The library docs (introduction, installation, quick start, concepts and the API reference) are on [docs.langmail.me/library](https://docs.langmail.me/library). Their source is `docs/` in [`langmail/langmail-mcp`](https://github.com/langmail/langmail-mcp), so open a PR there when a change touches the public API. Keep the examples in `README.md` in sync here.

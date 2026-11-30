@@ -9,7 +9,7 @@ Developer libraries live or die on "show, don't tell." A skeptic reading the REA
 
 ## Goal
 
-On `langmail.dev`, a web playground where a visitor pastes a raw email (or provider JSON) and sees:
+On the library docs (`docs.langmail.me/library`), a web playground where a visitor pastes a raw email (or provider JSON) and sees:
 
 1. The cleaned Markdown body (langmail output).
 2. The structured metadata (from/to/cc/subject/date/thread).
@@ -20,7 +20,7 @@ No signup. No API key. Runs entirely in the browser via the WASM build (see spec
 
 ## Surface
 
-New route under the Zensical docs site (or a standalone static page if Zensical makes embedding a React/Solid playground awkward): `langmail.dev/playground`.
+New route under the Mintlify docs site (or a standalone static page if Mintlify makes embedding a React/Solid playground awkward): `docs.langmail.me/library/playground`.
 
 Input:
 - Textarea for raw `.eml` content.
@@ -66,7 +66,7 @@ Compare mode:
 
 - Time-to-first-demo from landing page click is <10 seconds (curated example loaded by default).
 - A user can paste their own email, see the cleaned output and token delta, and reach "I get it" in under 30 seconds without installing anything.
-- The playground URL is the primary call-to-action on `langmail.dev` (above `npm install`).
+- The playground URL is the primary call-to-action on the library docs (above `npm install`).
 
 ## Stretch
 
