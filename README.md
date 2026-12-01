@@ -5,8 +5,8 @@
 [![crates.io](https://img.shields.io/crates/v/langmail?label=crates.io)](https://crates.io/crates/langmail)
 [![npm](https://img.shields.io/npm/v/langmail?label=npm)](https://www.npmjs.com/package/langmail)
 [![PyPI](https://img.shields.io/pypi/v/langmail?label=PyPI)](https://pypi.org/project/langmail/)
-[![docs](https://img.shields.io/badge/docs-langmail.dev-4c1)](https://langmail.dev)
-[![CI](https://github.com/usemarbles/langmail/actions/workflows/ci.yml/badge.svg)](https://github.com/usemarbles/langmail/actions/workflows/ci.yml)
+[![docs](https://img.shields.io/badge/docs-docs.langmail.me-4c1)](https://docs.langmail.me/library)
+[![CI](https://github.com/langmail/langmail/actions/workflows/ci.yml/badge.svg)](https://github.com/langmail/langmail/actions/workflows/ci.yml)
 [![license](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue)](#license)
 
 Emails are messy — nested MIME parts, quoted reply chains, HTML cruft, signatures, forwarded headers. LLMs don't need any of that. langmail strips it all away and gives you clean, structured **Markdown** optimized for language model consumption.
@@ -33,7 +33,7 @@ email preprocessing library that prepares raw email content for LLM
 consumption — parsing, cleaning, and rendering it into context strings.
 
 Before writing any code, fetch the current API reference at:
-https://langmail.dev/llms.txt
+https://docs.langmail.me/llms.txt
 
 Use it to determine the correct package name, install method, and API
 for this project's language and runtime, then implement accordingly.
@@ -174,7 +174,7 @@ email = langmail.preprocess_gmail(json.dumps(msg))
 print(langmail.to_llm_context(email))
 ```
 
-> **Full API reference** (all functions, types, and per-language signatures): **[langmail.dev](https://langmail.dev)**
+> **Full API reference** (all functions, types, and per-language signatures): **[docs.langmail.me/library](https://docs.langmail.me/library)**
 
 ## Performance
 

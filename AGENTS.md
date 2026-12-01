@@ -6,11 +6,9 @@
 - As much as possible all business logic should be implemented in Rust. Node and Python are only thin adapter layers.
 
 ## Documentation
-- Always make sure that the `/docs` and examples in `README.md` are in sync with the code.
+- Always make sure that the examples in `README.md` and the library docs are in sync with the code.
 - Make sure that the API is documented properly in all three supported languages: `TypeScript`, `Python`, and `Rust`.
-- Lives in `/docs`, built with [Zensical](https://zensical.org) (config at `zensical.toml`).
-- Build: `make docs` (output → `site/`). Serve locally: `make serve-docs`.
-- Deployed to `langmail.dev` via `.github/workflows/docs.yml` on push to `main`.
+- The library docs are published on [docs.langmail.me/library](https://docs.langmail.me/library). Their source is `docs/` in the `langmail/langmail-mcp` repository, so a change to the public API also needs a PR there.
 
 ## Implementation
 - After code changes always

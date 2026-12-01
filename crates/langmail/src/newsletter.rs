@@ -65,24 +65,25 @@ fn is_excluded(headers: &[Header<'_>]) -> bool {
                     }
                 }
             }
+            HeaderName::AutoSubmitted => {
+                if is_auto_notified(&header.value) {
+                    return true;
+                }
+            }
             HeaderName::Other(name) => {
-                if name.eq_ignore_ascii_case("auto-submitted") {
-                    if let HeaderValue::Text(val) = &header.value {
-                        if val.eq_ignore_ascii_case("auto-notified") {
-                            return true;
-                        }
-                    }
-                } else {
-                    let lower = name.to_ascii_lowercase();
-                    if PLATFORM_PREFIXES.iter().any(|p| lower.starts_with(p)) {
-                        return true;
-                    }
+                let lower = name.to_ascii_lowercase();
+                if PLATFORM_PREFIXES.iter().any(|p| lower.starts_with(p)) {
+                    return true;
                 }
             }
             _ => {}
         }
     }
     false
+}
+
+fn is_auto_notified(value: &HeaderValue<'_>) -> bool {
+    matches!(value, HeaderValue::Text(val) if val.trim().eq_ignore_ascii_case("auto-notified"))
 }
 
 fn is_included(headers: &[Header<'_>]) -> bool {
@@ -105,10 +106,9 @@ fn is_included(headers: &[Header<'_>]) -> bool {
                     }
                 }
             }
+            HeaderName::ListUnsubscribePost => return true,
             HeaderName::Other(name) => {
-                if name.eq_ignore_ascii_case("list-unsubscribe-post")
-                    || name.eq_ignore_ascii_case("x-feedback-id")
-                {
+                if name.eq_ignore_ascii_case("x-feedback-id") {
                     return true;
                 }
                 if name.eq_ignore_ascii_case("precedence") {

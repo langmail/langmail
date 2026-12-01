@@ -3,7 +3,8 @@
 **Email preprocessing for LLMs.** Fast, typed, Rust-powered.
 
 [![PyPI](https://img.shields.io/pypi/v/langmail)](https://pypi.org/project/langmail/)
-[![CI](https://github.com/usemarbles/langmail/actions/workflows/ci.yml/badge.svg)](https://github.com/usemarbles/langmail/actions/workflows/ci.yml)
+[![docs](https://img.shields.io/badge/docs-docs.langmail.me-4c1)](https://docs.langmail.me/library)
+[![CI](https://github.com/langmail/langmail/actions/workflows/ci.yml/badge.svg)](https://github.com/langmail/langmail/actions/workflows/ci.yml)
 [![license](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue)](#license)
 
 Emails are messy — nested MIME parts, quoted reply chains, HTML cruft, signatures, forwarded headers. LLMs don't need any of that. langmail strips it all away and gives you clean, structured text optimized for language model consumption.

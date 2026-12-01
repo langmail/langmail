@@ -6,7 +6,7 @@ All notable changes to this project will be automatically documented in this fil
 """
 body = """
 {%- macro remote_url() -%}
-  https://github.com/usemarbles/langmail
+  https://github.com/langmail/langmail
 {%- endmacro -%}
 
 {% if version -%}

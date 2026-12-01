@@ -10,7 +10,9 @@ members = [
 version = "0.11.2"
 edition = "2021"
 license = "MIT OR Apache-2.0"
-repository = "https://github.com/usemarbles/langmail"
+repository = "https://github.com/langmail/langmail"
+homepage = "https://docs.langmail.me/library"
+documentation = "https://docs.langmail.me/library"
 description = "Email preprocessing for LLMs"
 
 [workspace.dependencies]

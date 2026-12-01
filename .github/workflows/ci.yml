@@ -23,14 +23,9 @@ jobs:
           filters: |
             code:
               - '**'
-              - '!docs/**'
               - '!spec/**'
               - '!**/*.md'
-              - '!zensical.toml'
-              - '!Makefile'
               - '!LICENSE-*'
-              - '!site/**'
-              - '!.github/workflows/docs.yml'
 
   guard:
     name: Guard

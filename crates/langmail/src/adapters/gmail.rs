@@ -449,10 +449,8 @@ fn parse_timezone(tz: &str) -> Option<i32> {
         _ => {
             let (sign, digits) = if let Some(rest) = tz.strip_prefix('+') {
                 (1i32, rest)
-            } else if let Some(rest) = tz.strip_prefix('-') {
-                (-1i32, rest)
             } else {
-                return None;
+                (-1i32, tz.strip_prefix('-')?)
             };
             if digits.len() != 4 || !digits.chars().all(|c| c.is_ascii_digit()) {
                 return None;
