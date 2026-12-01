@@ -13,7 +13,7 @@ license = "MIT OR Apache-2.0"
 repository = "https://github.com/langmail/langmail"
 homepage = "https://docs.langmail.me/library"
 documentation = "https://docs.langmail.me/library"
-description = "Email preprocessing for LLMs"
+description = "Turns raw email into clean Markdown for LLMs. Rust, with Node.js and Python bindings."
 
 [workspace.dependencies]
 langmail = { path = "crates/langmail" }

@@ -7,6 +7,7 @@
 
 ## Documentation
 - Always make sure that the examples in `README.md` and the library docs are in sync with the code.
+- The README header (everything above the first `##` in `README.md` and `crates/langmail-python/README.md`) and the manifests' `description` follow the [`readme-header` skill](https://github.com/langmail/factory/blob/main/skills/readme-header/SKILL.md) in langmail/factory.
 - Make sure that the API is documented properly in all three supported languages: `TypeScript`, `Python`, and `Rust`.
 - The library docs are published on [docs.langmail.me/library](https://docs.langmail.me/library). Their source is `docs/` in the `langmail/langmail-mcp` repository, so a change to the public API also needs a PR there.
 
