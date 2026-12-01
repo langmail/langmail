@@ -1,25 +1,61 @@
-# langmail
+<p align="center">
+  <a href="https://langmail.me/?ref=langmail">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/langmail/.github/main/assets/wordmark-dark.svg">
+      <img alt="Langmail" src="https://raw.githubusercontent.com/langmail/.github/main/assets/wordmark-light.svg" width="120">
+    </picture>
+  </a>
+</p>
 
-**Email preprocessing for LLMs.** Fast, typed, Rust-powered.
+<h1 align="center">langmail</h1>
 
-[![PyPI](https://img.shields.io/pypi/v/langmail)](https://pypi.org/project/langmail/)
-[![docs](https://img.shields.io/badge/docs-docs.langmail.me-4c1)](https://docs.langmail.me/library)
-[![CI](https://github.com/langmail/langmail/actions/workflows/ci.yml/badge.svg)](https://github.com/langmail/langmail/actions/workflows/ci.yml)
-[![license](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue)](#license)
+<p align="center">
+  <b>Turns raw email into clean Markdown for LLMs, in Rust with Node.js and Python bindings.</b><br>
+  It parses MIME messages or Gmail API responses, converts HTML to Markdown and strips quoted replies and signatures. Headers, threading and the signature come back as structured fields.
+</p>
 
-Emails are messy — nested MIME parts, quoted reply chains, HTML cruft, signatures, forwarded headers. LLMs don't need any of that. langmail strips it all away and gives you clean, structured text optimized for language model consumption.
+<p align="center">
+  <a href="https://crates.io/crates/langmail"><img alt="crates.io" src="https://img.shields.io/crates/v/langmail?style=flat-square"></a>
+  <a href="https://www.npmjs.com/package/langmail"><img alt="npm" src="https://img.shields.io/npm/v/langmail?style=flat-square"></a>
+  <a href="https://pypi.org/project/langmail/"><img alt="PyPI" src="https://img.shields.io/pypi/v/langmail?style=flat-square"></a>
+  <a href="https://github.com/langmail/langmail/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/langmail/langmail/ci.yml?branch=main&style=flat-square&label=CI"></a>
+  <a href="https://github.com/langmail/langmail#license"><img alt="License" src="https://img.shields.io/crates/l/langmail?style=flat-square"></a>
+</p>
 
-```python
-from langmail import preprocess_string
+<p align="center">
+  <a href="https://discord.gg/CabhN3xuyk"><img alt="Join us on Discord" src="https://img.shields.io/badge/Join%20us%20on%20Discord-5865F2?style=for-the-badge&logo=discord&logoColor=white" height="40"></a>
+</p>
 
-result = preprocess_string(raw_email)
+<p align="center">
+  <a href="https://github.com/langmail/langmail/tree/main/crates/langmail-python#install">Install</a> ·
+  <a href="https://docs.langmail.me/library">Docs</a> ·
+  <a href="https://langmail.me/?ref=langmail">Hosted version</a>
+</p>
 
-print(result.body)
-# → "Hi Alice! Great to hear from you."
-# (no quoted replies, no signature, no HTML noise)
+`to_llm_context(preprocess(raw))` turns this raw email:
 
-print(result.from_address)
-# → Address(name='Bob', email='bob@example.com')
+```text
+From: Bob <bob@example.com>
+To: Alice <alice@example.com>
+Subject: Re: Launch date
+Date: Mon, 15 Jan 2024 10:30:00 +0000
+Content-Type: text/html; charset=utf-8
+
+<p>Friday works. I'll send the <b>release notes</b> tonight.</p>
+<p>-- <br>Bob</p>
+<div class="gmail_quote">On Mon, Jan 15, 2024, Alice wrote:
+<blockquote>Can we ship this week?</blockquote></div>
+```
+
+into this LLM context, with the quote and the signature gone:
+
+```text
+FROM: Bob <bob@example.com>
+TO: Alice <alice@example.com>
+SUBJECT: Re: Launch date
+DATE: 2024-01-15T10:30:00Z
+CONTENT:
+Friday works. I'll send the **release notes** tonight.
 ```
 
 ## Why langmail?

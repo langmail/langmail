@@ -1,7 +1,7 @@
 {
 	"name": "langmail",
 	"version": "0.11.2",
-	"description": "Email preprocessing for LLMs — fast, typed, Rust-powered",
+	"description": "Turns raw email into clean Markdown for LLMs, in Rust with Node.js and Python bindings.",
 	"main": "index.js",
 	"types": "index.d.ts",
 	"files": [
