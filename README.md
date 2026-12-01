@@ -10,7 +10,7 @@
 <h1 align="center">langmail</h1>
 
 <p align="center">
-  <b>Turns raw email into clean Markdown for LLMs. Rust, with Node.js and Python bindings.</b><br>
+  <b>Turns raw email into clean Markdown for LLMs, in Rust with Node.js and Python bindings.</b><br>
   It parses MIME messages or Gmail API responses, converts HTML to Markdown and strips quoted replies and signatures. Headers, threading and the signature come back as structured fields.
 </p>
 
