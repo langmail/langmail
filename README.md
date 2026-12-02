@@ -236,7 +236,3 @@ Contributions welcome — see [CONTRIBUTING.md](./CONTRIBUTING.md) for the devel
 ## License
 
 MIT OR Apache-2.0
-
----
-
-Built by the team behind [Marbles](https://marbles.dev).
