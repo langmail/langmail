@@ -21,6 +21,8 @@ static PHRASE_MARKERS: Lazy<Regex> = Lazy::new(|| {
         | \bif\s+you\s+no\s+longer\s+wish\s+to\s+receive\b
         | \b(?:newsletter|e-?mails?)\s+(?:abbestellen|abmelden)\b
         | \bdiese\s+e-?mail\s+wurde\s+an\b
+        | \bour\s+mailing\s+address\s+is\b
+        | \bchange\s+how\s+you\s+receive\s+these\s+e-?mails\b
         ",
     )
     .unwrap()
@@ -78,6 +80,9 @@ enum Kind {
     /// Plain links. They don't end the trailing run, so a marker above
     /// them can still start the footer, but the cut never climbs over them.
     LinkOnly,
+    /// A short line that isn't a sentence, such as a company name. It is
+    /// cut below a footer marker but never climbed over above it.
+    Short,
     Content,
 }
 
@@ -109,6 +114,9 @@ fn classify(line: &str) -> Kind {
     if LINK_ONLY.is_match(t) {
         return Kind::LinkOnly;
     }
+    if t.chars().count() <= 60 && !t.ends_with(['.', '!', '?', ':', ';', ',']) {
+        return Kind::Short;
+    }
     Kind::Content
 }
 
@@ -117,7 +125,8 @@ fn classify(line: &str) -> Kind {
 /// end of an email body.
 ///
 /// A block counts as a footer only when it ends the body and carries at
-/// least two footer signals from its first marker down, so a lone
+/// least two footer signals from its first marker down (counting legal
+/// lines right above that marker), so a lone
 /// `[Unsubscribe]` link, a single footer-like sentence or an address in the
 /// middle of a message stays.
 pub fn strip_footer(body: &str) -> String {
@@ -134,7 +143,12 @@ pub fn strip_footer(body: &str) -> String {
     let Some(top) = (run_start..kinds.len()).find(|&i| matches!(kinds[i], Kind::Marker(_))) else {
         return body.to_string();
     };
-    let signals: usize = kinds[top..]
+    let legal_above = kinds[run_start..top]
+        .iter()
+        .rev()
+        .take_while(|kind| **kind == Kind::Legal)
+        .count();
+    let signals: usize = kinds[top - legal_above..]
         .iter()
         .map(|kind| match *kind {
             Kind::Marker(s) => s,
@@ -154,7 +168,11 @@ pub fn strip_footer(body: &str) -> String {
     }
     // Legal lines in the same paragraph as content above them (a venue's
     // name and address) belong to the content.
-    while cut < top && cut > 0 && kinds[cut] == Kind::Legal && kinds[cut - 1] == Kind::Content {
+    while cut < top
+        && cut > 0
+        && kinds[cut] == Kind::Legal
+        && !matches!(kinds[cut - 1], Kind::Blank | Kind::Separator)
+    {
         while cut < top && kinds[cut] == Kind::Legal {
             cut += 1;
         }
@@ -238,6 +256,24 @@ mod tests {
     fn keeps_read_privacy_policy_cta() {
         let body = "We have updated our Privacy Policy.\n\n[Read the new Privacy Policy]\n\n© 2026 Example Inc.";
         assert_eq!(strip_footer(body), body);
+    }
+
+    #[test]
+    fn strips_substack_footer() {
+        let body = "Thanks for reading!\n\n© 2026 Jane Example\n548 Market Street PMB 72296, San Francisco, CA 94104\n[Unsubscribe]\n\n[Start writing]";
+        assert_eq!(strip_footer(body), "Thanks for reading!");
+    }
+
+    #[test]
+    fn strips_mailchimp_footer() {
+        let body = "See you next week!\n\n* * *\n\nCopyright © 2026 Example Co, All rights reserved.\nYou are receiving this email because you opted in via our website.\n\nOur mailing address is:\nExample Co\n123 Example Street\nSpringfield, IL 62701\n\nWant to change how you receive these emails?\nYou can [update your preferences] or [unsubscribe from this list].";
+        assert_eq!(strip_footer(body), "See you next week!");
+    }
+
+    #[test]
+    fn keeps_short_lines_above_footer() {
+        let body = "Meeting notes\n\nAgenda\nBudget review\n\nYou are receiving this because you are on the team list.\n[Unsubscribe]";
+        assert_eq!(strip_footer(body), "Meeting notes\n\nAgenda\nBudget review");
     }
 
     #[test]
