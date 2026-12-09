@@ -1,0 +1,3 @@
+# maturin installs the native extension as `langmail.langmail` and re-exports
+# all of it from `langmail/__init__.py`; the stub describes `langmail` itself.
+langmail.langmail

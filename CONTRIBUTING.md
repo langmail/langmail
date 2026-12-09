@@ -30,7 +30,7 @@ To work on the **Python bindings**, also (mirrors what CI does — venv at the r
 
 ```bash
 python -m venv .venv && source .venv/bin/activate
-pip install maturin pytest
+pip install maturin pytest mypy
 cd crates/langmail-python && maturin develop
 ```
 
@@ -50,7 +50,7 @@ If you changed anything under `crates/` or `packages/`, also rebuild and test th
 cd packages/langmail && npm run build:debug && npm test
 ```
 
-And rebuild the Python extension before its tests (in the venv from Dev setup):
+And rebuild the Python extension before its tests (in the venv from Dev setup). `crates/langmail-python/langmail.pyi` is written by hand too: a change to a Python binding updates it, and `tests/test_stub.py` checks it with `mypy.stubtest`.
 
 ```bash
 (cd crates/langmail-python && maturin develop) && pytest crates/langmail-python/tests/ -v
