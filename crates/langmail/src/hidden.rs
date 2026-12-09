@@ -60,6 +60,7 @@ pub(crate) fn strip_hidden(html: &str) -> String {
 /// overflow the stack.
 fn hidden_nodes(doc: &Html) -> Vec<NodeId> {
     let mut hidden = Vec::new();
+    let dark_style_background = style_blocks_set_background(doc);
     let start = Inherited {
         color: Shade::Unset,
         background: Shade::Unset,
@@ -80,30 +81,36 @@ fn hidden_nodes(doc: &Html) -> Vec<NodeId> {
         match node.value() {
             Node::Element(el) => {
                 let style = Style::parse(el.attr("style").unwrap_or(""));
-                if el.attr("hidden").is_some() || style.hides() {
+                let name = el.name();
+                // Unrendered elements show nothing either way; keeping them
+                // keeps JSON-LD for the CTA.
+                if !UNRENDERED.contains(&name) && (el.attr("hidden").is_some() || style.hides(name))
+                {
                     hidden.push(id);
                     continue;
                 }
-                let name = el.name();
                 let mut next = state;
                 if let Some(color) = style
                     .color
                     .as_deref()
                     .or_else(|| (name == "font").then(|| el.attr("color")).flatten())
                 {
-                    next.color = color_shade(color);
-                } else if name == "a" {
+                    if let Some(shade) = color_shade(color) {
+                        next.color = shade;
+                    }
+                } else if name == "a" && el.attr("href").is_some() {
                     // A link without its own colour renders in the link colour.
                     next.color = Shade::Other;
                 }
+                // An image paints over any colour; inline style beats the
+                // `bgcolor` attribute.
                 let background = [
                     style.background_image.as_deref().map(image_shade),
-                    style.background.as_deref().map(background_shade),
-                    style.background_color.as_deref().map(background_shade),
-                    el.attr("bgcolor").map(background_shade),
                     el.attr("background")
                         .filter(|v| !v.trim().is_empty())
                         .map(|_| Shade::Other),
+                    style.background.as_deref().map(background_shade),
+                    el.attr("bgcolor").map(background_shade),
                 ]
                 .into_iter()
                 .flatten()
@@ -113,6 +120,9 @@ fn hidden_nodes(doc: &Html) -> Vec<NodeId> {
                 }
                 if let Some(zero) = self_font_size(&style) {
                     next.zero_font = zero;
+                } else if name == "font" && el.attr("size").is_some_and(|v| !v.trim().is_empty()) {
+                    // `<font size>` maps to an absolute font size.
+                    next.zero_font = false;
                 }
                 if UNRENDERED.contains(&name) {
                     next.unrendered = true;
@@ -120,8 +130,14 @@ fn hidden_nodes(doc: &Html) -> Vec<NodeId> {
                 stack.extend(node.children().map(|c| (c.id(), next)));
             }
             Node::Text(text) => {
-                let white_on_white =
-                    state.color == Shade::White && state.background != Shade::Other;
+                // An unset background is unknown when a `<style>` block
+                // paints one, since its selectors are not evaluated.
+                let white_on_white = state.color == Shade::White
+                    && match state.background {
+                        Shade::White => true,
+                        Shade::Unset => !dark_style_background,
+                        Shade::Other => false,
+                    };
                 if !state.unrendered
                     && (white_on_white || state.zero_font)
                     && !text.trim().is_empty()
@@ -146,8 +162,8 @@ struct Style {
     max_height: Option<String>,
     overflow: Option<String>,
     color: Option<String>,
+    /// The later of `background` and `background-color`.
     background: Option<String>,
-    background_color: Option<String>,
     background_image: Option<String>,
 }
 
@@ -157,7 +173,7 @@ impl Style {
     /// Later declarations win, as in CSS.
     fn parse(style: &str) -> Self {
         let mut out = Style::default();
-        for decl in style.to_lowercase().split(';') {
+        for decl in strip_css_comments(&style.to_lowercase()).split(';') {
             let Some((prop, value)) = decl.split_once(':') else {
                 continue;
             };
@@ -171,8 +187,7 @@ impl Style {
                 "max-height" => &mut out.max_height,
                 "overflow" => &mut out.overflow,
                 "color" => &mut out.color,
-                "background" => &mut out.background,
-                "background-color" => &mut out.background_color,
+                "background" | "background-color" => &mut out.background,
                 "background-image" => &mut out.background_image,
                 _ => continue,
             };
@@ -181,25 +196,89 @@ impl Style {
         out
     }
 
-    fn hides(&self) -> bool {
+    fn hides(&self, element: &str) -> bool {
         let is = |v: &Option<String>, s: &str| v.as_deref() == Some(s);
         let zero = |v: &Option<String>| v.as_deref().is_some_and(is_zero);
         is(&self.display, "none")
             || is(&self.visibility, "hidden")
             || zero(&self.opacity)
-            || ((zero(&self.height) || zero(&self.max_height)) && is(&self.overflow, "hidden"))
+            // Table cells and rows grow to fit their content whatever their height.
+            || (!matches!(element, "td" | "th" | "tr")
+                && (zero(&self.height) || zero(&self.max_height))
+                && is(&self.overflow, "hidden"))
     }
 }
 
 /// Whether the element's own `font-size` makes its text zero-sized
-/// (`Some(true)`), resets it to a visible size (`Some(false)`), or inherits
-/// it (`None`). Values that are not zero count as visible, so a malformed one
-/// never hides text.
+/// (`Some(true)`), resets it to a visible size (`Some(false)`), or keeps the
+/// parent's state (`None`). A size relative to the parent (`em`, `%`,
+/// `larger`, …) keeps it, since it is still zero under a zero-sized parent.
+/// Other values count as visible, so a malformed one never hides text.
 fn self_font_size(style: &Style) -> Option<bool> {
-    match style.font_size.as_deref()? {
-        "" | "inherit" | "unset" | "revert" | "revert-layer" => None,
-        v => Some(is_zero(v)),
+    let value = style.font_size.as_deref()?;
+    if is_zero(value) {
+        return Some(true);
     }
+    let relative = [
+        "inherit",
+        "unset",
+        "revert",
+        "revert-layer",
+        "larger",
+        "smaller",
+        "",
+    ]
+    .contains(&value)
+        || value.contains('(')
+        || value.ends_with('%')
+        || (value.ends_with("em") && !value.ends_with("rem"))
+        || value.ends_with("ex")
+        || value.ends_with("ch");
+    (!relative).then_some(false)
+}
+
+/// Removes `/* … */` comments; an unclosed one runs to the end.
+fn strip_css_comments(css: &str) -> String {
+    let mut out = String::with_capacity(css.len());
+    let mut rest = css;
+    while let Some(start) = rest.find("/*") {
+        out.push_str(&rest[..start]);
+        match rest[start + 2..].find("*/") {
+            Some(end) => rest = &rest[start + 2 + end + 2..],
+            None => return out,
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
+/// True when a `<style>` block declares a background that is not white.
+fn style_blocks_set_background(doc: &Html) -> bool {
+    doc.tree.nodes().any(|node| {
+        let Node::Element(el) = node.value() else {
+            return false;
+        };
+        if el.name() != "style" {
+            return false;
+        }
+        let css: String = node
+            .children()
+            .filter_map(|c| c.value().as_text().map(|t| t.to_lowercase()))
+            .collect();
+        strip_css_comments(&css)
+            .split(['{', '}', ';'])
+            .filter_map(|decl| decl.split_once(':'))
+            .filter(|(prop, _)| {
+                matches!(
+                    prop.trim(),
+                    "background" | "background-color" | "background-image"
+                )
+            })
+            .any(|(_, value)| {
+                let value = value.split('!').next().unwrap_or("");
+                background_shade(value) == Shade::Other
+            })
+    })
 }
 
 /// True for a CSS length or number that is zero: `0`, `0px`, `0.0em`, `0%`.
@@ -221,11 +300,12 @@ fn is_white(value: &str) -> bool {
     )
 }
 
-fn color_shade(value: &str) -> Shade {
-    if is_white(value) {
-        Shade::White
-    } else {
-        Shade::Other
+/// `None` for values that keep the inherited colour.
+fn color_shade(value: &str) -> Option<Shade> {
+    match value.trim().to_lowercase().as_str() {
+        "" | "inherit" | "currentcolor" | "unset" | "revert" | "revert-layer" => None,
+        v if is_white(v) => Some(Shade::White),
+        _ => Some(Shade::Other),
     }
 }
 
@@ -315,6 +395,36 @@ mod tests {
     }
 
     #[test]
+    fn relative_font_size_inside_a_zero_font_size_container_stays_hidden() {
+        for size in ["1em", "100%", "larger", "2ex", "calc(1em + 0px)", "inherit"] {
+            let html = format!(
+                r#"<p>Hi</p><div style="font-size:0"><span style="font-size:{size}">secret</span></div>"#
+            );
+            let out = strip(&html);
+            assert!(!out.contains("secret"), "{size}: {out}");
+        }
+        for html in [
+            r#"<div style="font-size:0"><span style="font-size:1rem">visible</span></div>"#,
+            r#"<div style="font-size:0"><span style="font-size:medium">visible</span></div>"#,
+            r#"<table><tr><td style="font-size:0"><font size="3">visible</font></td></tr></table>"#,
+        ] {
+            assert!(strip(html).contains("visible"), "{html}");
+        }
+    }
+
+    #[test]
+    fn css_comments_do_not_hide_a_declaration() {
+        for style in [
+            "/*x*/display:none",
+            "display:/**/none",
+            "display:none/* unclosed",
+        ] {
+            let out = strip(&format!(r#"<p>Hi</p><p style="{style}">secret</p>"#));
+            assert!(!out.contains("secret"), "{style}: {out}");
+        }
+    }
+
+    #[test]
     fn hidden_attribute_drops_the_subtree() {
         let out = strip("<p>Hello</p><div hidden><p>secret</p></div>");
         assert_eq!(out.trim(), "Hello");
@@ -332,6 +442,7 @@ mod tests {
             "max-height:0",
             "overflow:hidden",
             "height:0px; overflow:visible",
+            "/* display:none */",
             "font-size:０",
             "opacity:٠",
             "font-size",
@@ -366,6 +477,11 @@ mod tests {
             r#"<p>Hi</p><div style="background:#000"><div style="background-color:#fff"><p style="color:#fff">secret</p></div></div>"#,
             r#"<p>Hi</p><div style="background:none"><p style="color:#fff">secret</p></div>"#,
             r#"<p>Hi</p><div style="background-color:transparent"><p style="color:#fff">secret</p></div>"#,
+            r#"<p>Hi</p><div style="color:#fff"><p style="color:inherit">secret</p></div>"#,
+            r#"<p>Hi</p><div style="color:#fff"><p style="color:currentColor">secret</p></div>"#,
+            r#"<p>Hi</p><div style="color:#fff"><a name="x">secret</a></div>"#,
+            r#"<p>Hi</p><div style="background-color:#000;background:#fff"><p style="color:#fff">secret</p></div>"#,
+            r#"<style>.x{background:#fff;color:#000}</style><p>Hi</p><p style="color:#fff">secret</p>"#,
         ] {
             let out = strip(html);
             assert!(!out.contains("secret"), "{html}: {out}");
@@ -385,10 +501,27 @@ mod tests {
             r#"<div style="background:#ffffff"><div style="background-color:rgb(0,0,0)"><p style="color:#fff">visible</p></div></div>"#,
             r#"<div style="color:#fff"><a href="https://example.com">visible</a></div>"#,
             r#"<div style="color:#fff"><p style="color:#333">visible</p></div>"#,
+            r##"<table><tr><td bgcolor="#ffffff" background="hero.jpg"><p style="color:#ffffff">visible</p></td></tr></table>"##,
+            r#"<table><tr><td style="background-color:#ffffff" background="hero.jpg"><p style="color:#ffffff">visible</p></td></tr></table>"#,
+            r#"<div style="background:#fff;background-color:#000"><p style="color:#fff">visible</p></div>"#,
+            r#"<style>body{background:#111111}</style><p style="color:#ffffff">visible</p>"#,
+            r#"<style>.btn{background:#1a73e8}</style><a class="btn" href="https://example.com" style="color:#ffffff">visible</a>"#,
         ] {
             let out = strip(html);
             assert!(out.contains("visible"), "{html}: {out}");
         }
+    }
+
+    #[test]
+    fn zero_height_table_cell_stays() {
+        let html = r#"<table><tr><td style="height:0;overflow:hidden">visible</td></tr></table>"#;
+        assert!(strip(html).contains("visible"));
+    }
+
+    #[test]
+    fn hidden_json_ld_script_is_kept() {
+        let html = r#"<p>Hi</p><script type="application/ld+json" hidden>{"a":1}</script>"#;
+        assert!(strip_hidden(html).contains(r#"{"a":1}"#));
     }
 
     #[test]

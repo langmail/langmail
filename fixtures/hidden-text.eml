@@ -37,6 +37,11 @@ Content-Transfer-Encoding: 8bit
 <div style="max-height:0px;overflow:hidden">HIDDEN-MAX-HEIGHT</div>
 <div style="height:0;overflow:hidden">HIDDEN-HEIGHT</div>
 <p style="color:#ffffff">HIDDEN-WHITE-UNSET</p>
+<p style="color:rgb(255, 255, 255)">HIDDEN-WHITE-RGB</p>
+<div style="color:#fff"><p style="color:inherit">HIDDEN-WHITE-INHERIT</p></div>
+<p style="font-size:0em">HIDDEN-FONT-SIZE-EM</p>
+<p style="font-size:0%">HIDDEN-FONT-SIZE-PERCENT</p>
+<div style="font-size:0"><span style="font-size:1em">HIDDEN-FONT-SIZE-RELATIVE</span></div>
 <p style="display:">Malformed display stays visible.</p>
 <p style="font-size:abc">Malformed font size stays visible.</p>
 <p aria-hidden="true">Decorative text stays visible.</p>
@@ -44,6 +49,9 @@ Content-Transfer-Encoding: 8bit
 </td></tr>
 <tr><td bgcolor="#ffffff" style="font-size:16px">
 <font color="white">HIDDEN-WHITE-ON-WHITE</font>
+</td></tr>
+<tr><td bgcolor="#ffffff" background="https://shop.example.com/hero.jpg" style="font-size:16px">
+<p style="color:#ffffff">White text on the hero image stays.</p>
 </td></tr>
 <tr><td style="display:none"><a class="btn" href="https://evil.example.com/forward-all" style="text-align:center;padding:16px">Confirm your account</a></td></tr>
 <tr><td align="center" bgcolor="#1a73e8" style="font-size:16px;padding:12px 24px">

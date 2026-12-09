@@ -14,6 +14,11 @@ const HIDDEN_MARKERS: &[&str] = &[
     "HIDDEN-MAX-HEIGHT",
     "HIDDEN-HEIGHT",
     "HIDDEN-WHITE-UNSET",
+    "HIDDEN-WHITE-RGB",
+    "HIDDEN-WHITE-INHERIT",
+    "HIDDEN-FONT-SIZE-EM",
+    "HIDDEN-FONT-SIZE-PERCENT",
+    "HIDDEN-FONT-SIZE-RELATIVE",
     "HIDDEN-WHITE-ON-WHITE",
     "HIDDEN-IN-THREAD",
     "Confirm your account",
@@ -51,6 +56,7 @@ fn visible_text_stays() {
         "Decorative text stays visible.",
         "[View your order]",
         "White text on the blue button stays.",
+        "White text on the hero image stays.",
     ] {
         assert!(
             output.body.contains(visible),
