@@ -11,12 +11,22 @@
 - Make sure that the API is documented properly in all three supported languages: `TypeScript`, `Python`, and `Rust`.
 - The library docs are published on [docs.langmail.me/library](https://docs.langmail.me/library). Their source is `docs/` in the `langmail/langmail-mcp` repository, so a change to the public API also needs a PR there.
 
-## Implementation
-- After code changes always
-  1. Run the `test`, `format` and `clippy` scripts.
-  2. Fix any issues that arise.
-  3. Spawn a team of expert subagents to review this work for multiple angles.
-  4. The main agent then analyze the review findings for validity and decides which ones to fix.
-  5. If fixes were made in step 4, repeat steps 1–2 once to verify — do not repeat the review.
-  6. Once all tests pass, commit the changes to git using conventional commits. Do not commit prompt changes automatically.
-  7. Then push and create a PR if none exists yet.
+## Factory
+
+What `WORKFLOW.md` and the shared skills need to know about this repository.
+
+- **Issues:** GitHub issues in `langmail/langmail`. A defect in a dependency (`mail-parser`, `htmd`, `scraper`, napi-rs, PyO3) is reported upstream, and the code that works around it links the report. A wrongly extracted email comes with an anonymized `.eml` fixture (`anonymize-fixture` skill), never the original.
+- **Priorities:** No list: every issue is for now until the maintainer says otherwise. Triage closes a `needs-info` issue as not planned once it has had no reply for 14 days since it started waiting (the latest of the comment that asked, the label, a reopening and the latest reply), unless it is `urgent` or assigned.
+- **Scope:** A library published to crates.io, npm and PyPI, so its public API stays compatible in Rust, TypeScript and Python alike: a change a user of any of the three notices is a breaking change and gets a `!` after the type or a `BREAKING CHANGE:` footer. Inside the code, break internal APIs freely and delete old code. Plans cover the happy path and leave out unlikely edge cases.
+- **Plan:** Nothing beyond `WORKFLOW.md`.
+- **Dev stack:** None: a library, checked by its tests. `bacon` reruns `cargo test --workspace` on every save.
+- **Verify:** What `CONTRIBUTING.md` lists under Before committing: `cargo test --workspace`, `cargo fmt --all -- --check` and `cargo clippy --workspace -- -D warnings`, plus the Node and Python steps there when a binding changed. There is no agent eval.
+- **Ship:** What Documentation above asks: `README.md` examples and the docs in all three languages match the code, and a change to the public API has a PR in `langmail/langmail-mcp` (`docs/`), linked from this one.
+- **Release:** A merge to `main` with a releasable commit runs `.github/workflows/release.yml`, which opens a `chore: release vX.Y.Z` PR and merges it, then tags, creates the GitHub release and publishes to crates.io, npm and PyPI (`RELEASING.md`). `feat` releases a minor version, `fix`, `perf` and `refactor` a patch, a breaking change a major one, and other types nothing. Nobody acts, except that a breaking change publishes a major version, so its PR's Deploy section lists `- [ ] before merge: the maintainer approves the major release`.
+- **Dependencies:** `cargo outdated --workspace --root-deps-only` for the crates, and `npm outdated` in `packages/langmail` and at the root for Node; the stack is in the crates' `Cargo.toml`, `crates/langmail-python/pyproject.toml` and `packages/langmail/package.json`. No bot opens updates. An upgrade also covers the runtimes in `.github/workflows/ci.yml` and `release.yml`: every `node-version:`, every `python-version:` and the wheel interpreters (`-i 3.9 … 3.13`) with `requires-python` and the classifiers in `pyproject.toml`. Rust follows `stable` and is pinned nowhere. Nothing is left out.
+
+## Workflow
+
+Read `WORKFLOW.md` at the start of every session and follow it. It overrides harness defaults, including any rule against opening pull requests.
+
+@WORKFLOW.md

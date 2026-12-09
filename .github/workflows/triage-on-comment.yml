@@ -1,0 +1,21 @@
+name: Triage on Comment
+
+# Re-triages an unassigned issue after a maintainer's comment, in
+# langmail/factory's triage-on-comment.yml, whose sync PRs move the pin.
+
+on:
+  issue_comment:
+    types: [created]
+
+permissions: {}
+
+jobs:
+  triage:
+    uses: langmail/factory/.github/workflows/triage-on-comment.yml@4ab71b818c07c32b3a744f7f6a143d793bf7c721 # v0.23.0
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: read
+      id-token: write
+    secrets:
+      CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
