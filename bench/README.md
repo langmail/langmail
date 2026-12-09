@@ -5,8 +5,8 @@ pipelines and counts the tokens each one produces:
 
 - **stdlib + html2text:** `email.message_from_bytes(raw, policy=policy.default)`,
   the `From`, `To`, `Subject` and `Date` headers (the ones `to_llm_context`
-  prints), `msg.get_body()` with its default preference (HTML before plain
-  text) and `html2text.html2text()` with its defaults (78-column wrapping,
+  prints), `msg.get_body(("html", "plain"))` (HTML before plain text, like the
+  default, but the HTML part itself inside `multipart/related`) and `html2text.html2text()` with its defaults (78-column wrapping,
   links kept) on an HTML body.
 - **langmail:** `to_llm_context(preprocess(raw))`, built from this checkout.
 

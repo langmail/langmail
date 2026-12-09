@@ -27,7 +27,7 @@ def diy(raw: bytes) -> str:
     """The do-it-yourself baseline: stdlib parsing, the preferred body, html2text."""
     msg = email.message_from_bytes(raw, policy=policy.default)
     lines = [f"{name}: {msg[name]}" for name in HEADERS if msg[name] is not None]
-    part = msg.get_body()  # stdlib default preference: related, html, plain
+    part = msg.get_body(("html", "plain"))  # HTML first, as the default; never the related container
     body = ""
     if part is not None:
         try:

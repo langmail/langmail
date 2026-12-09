@@ -15,7 +15,7 @@ if [ -z "${VIRTUAL_ENV:-}" ]; then
   fi
 fi
 
-pip install --quiet --disable-pip-version-check -r "$root/bench/requirements.txt" maturin
+pip install --quiet --disable-pip-version-check -r "$root/bench/requirements.txt"
 # Builds the binding from this checkout; cargo only recompiles what changed.
 (cd "$root/crates/langmail-python" && maturin develop --quiet >&2)
 python "$root/bench/compare.py" "$@"
