@@ -23,10 +23,19 @@ struct Inherited {
     background: Shade,
     /// Inside an element whose text is never rendered (`<script>`, `<style>`, …).
     unrendered: bool,
-    /// The computed `font-size` is zero. Inherited rather than hiding the
-    /// subtree, because layouts (MJML among them) set `font-size:0` on
+    /// Whether the computed `font-size` is zero. Inherited rather than hiding
+    /// the subtree, because layouts (MJML among them) set `font-size:0` on
     /// containers to collapse whitespace and reset it on the text inside.
-    zero_font: bool,
+    font: FontSize,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum FontSize {
+    Visible,
+    /// Zero by the element's own inline style, which no `<style>` rule beats.
+    Zero,
+    /// Zero only by inheritance, which a `<style>` rule may reset.
+    InheritedZero,
 }
 
 const UNRENDERED: &[&str] = &["script", "style", "template", "head", "title", "noscript"];
@@ -60,12 +69,19 @@ pub(crate) fn strip_hidden(html: &str) -> String {
 /// overflow the stack.
 fn hidden_nodes(doc: &Html) -> Vec<NodeId> {
     let mut hidden = Vec::new();
-    let dark_style_background = style_blocks_set_background(doc);
+    let dark_style_background = style_blocks_declare(
+        doc,
+        &["background", "background-color", "background-image"],
+        |v| background_shade(v) == Shade::Other,
+    );
+    let style_font_size = style_blocks_declare(doc, &["font-size", "font"], |v| {
+        !v.trim().is_empty() && !is_zero(v.trim())
+    });
     let start = Inherited {
         color: Shade::Unset,
         background: Shade::Unset,
         unrendered: false,
-        zero_font: false,
+        font: FontSize::Visible,
     };
     let mut stack: Vec<(NodeId, Inherited)> = doc
         .tree
@@ -118,12 +134,20 @@ fn hidden_nodes(doc: &Html) -> Vec<NodeId> {
                 if let Some(background) = background {
                     next.background = background;
                 }
-                if let Some(zero) = self_font_size(&style) {
-                    next.zero_font = zero;
-                } else if name == "font" && el.attr("size").is_some_and(|v| !v.trim().is_empty()) {
+                next.font = match self_font_size(&style) {
+                    Some(true) => FontSize::Zero,
+                    Some(false) => FontSize::Visible,
                     // `<font size>` maps to an absolute font size.
-                    next.zero_font = false;
-                }
+                    None if name == "font"
+                        && el.attr("size").is_some_and(|v| !v.trim().is_empty()) =>
+                    {
+                        FontSize::Visible
+                    }
+                    // An inline relative size stays as zero as its parent.
+                    None if style.font_size.is_some() => state.font,
+                    None if state.font == FontSize::Zero => FontSize::InheritedZero,
+                    None => state.font,
+                };
                 if UNRENDERED.contains(&name) {
                     next.unrendered = true;
                 }
@@ -138,10 +162,14 @@ fn hidden_nodes(doc: &Html) -> Vec<NodeId> {
                         Shade::Unset => !dark_style_background,
                         Shade::Other => false,
                     };
-                if !state.unrendered
-                    && (white_on_white || state.zero_font)
-                    && !text.trim().is_empty()
-                {
+                // Likewise an inherited zero size, when a `<style>` block
+                // sets a font size.
+                let zero_font = match state.font {
+                    FontSize::Zero => true,
+                    FontSize::InheritedZero => !style_font_size,
+                    FontSize::Visible => false,
+                };
+                if !state.unrendered && (white_on_white || zero_font) && !text.trim().is_empty() {
                     hidden.push(id);
                 }
             }
@@ -252,8 +280,9 @@ fn strip_css_comments(css: &str) -> String {
     out
 }
 
-/// True when a `<style>` block declares a background that is not white.
-fn style_blocks_set_background(doc: &Html) -> bool {
+/// True when a `<style>` block declares one of `props` with a value that
+/// `matches`.
+fn style_blocks_declare(doc: &Html, props: &[&str], matches: impl Fn(&str) -> bool) -> bool {
     doc.tree.nodes().any(|node| {
         let Node::Element(el) = node.value() else {
             return false;
@@ -268,16 +297,8 @@ fn style_blocks_set_background(doc: &Html) -> bool {
         strip_css_comments(&css)
             .split(['{', '}', ';'])
             .filter_map(|decl| decl.split_once(':'))
-            .filter(|(prop, _)| {
-                matches!(
-                    prop.trim(),
-                    "background" | "background-color" | "background-image"
-                )
-            })
-            .any(|(_, value)| {
-                let value = value.split('!').next().unwrap_or("");
-                background_shade(value) == Shade::Other
-            })
+            .filter(|(prop, _)| props.contains(&prop.trim()))
+            .any(|(_, value)| matches(value.split('!').next().unwrap_or("")))
     })
 }
 
@@ -409,6 +430,25 @@ mod tests {
             r#"<table><tr><td style="font-size:0"><font size="3">visible</font></td></tr></table>"#,
         ] {
             assert!(strip(html).contains("visible"), "{html}");
+        }
+    }
+
+    #[test]
+    fn inherited_zero_font_size_stays_when_a_style_block_sets_a_font_size() {
+        let css = "<style>.col p { font-size:16px }</style>";
+        let visible = format!(
+            r#"{css}<table><tr><td style="font-size:0"><div class="col"><p>visible</p></div></td></tr></table>"#
+        );
+        assert!(strip(&visible).contains("visible"));
+        for html in [
+            format!(r#"{css}<p>Hi</p><p style="font-size:0">secret</p>"#),
+            format!(
+                r#"{css}<p>Hi</p><div style="font-size:0">secret<span style="font-size:1em">secret</span></div>"#
+            ),
+            r#"<p>Hi</p><div style="font-size:0"><p>secret</p></div>"#.to_string(),
+        ] {
+            let out = strip(&html);
+            assert!(!out.contains("secret"), "{html}: {out}");
         }
     }
 
