@@ -106,6 +106,59 @@ jobs:
         run: maturin develop
       - run: pytest crates/langmail-python/tests/ -v
 
+  test-python-wheel:
+    name: Python Wheel (${{ matrix.name }})
+    needs: test-rust
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: manylinux x86_64
+            os: ubuntu-latest
+            target: x86_64
+            manylinux: auto
+            image: python:3.14-slim
+          - name: musllinux x86_64
+            os: ubuntu-latest
+            target: x86_64
+            manylinux: musllinux_1_2
+            image: python:3.14-alpine
+          - name: windows aarch64
+            os: windows-11-arm
+            target: aarch64
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v6
+      # The same build as release.yml's build-python-wheels.
+      - name: Build wheel
+        uses: PyO3/maturin-action@v1
+        with:
+          target: ${{ matrix.target }}
+          args: --release --out dist --manifest-path crates/langmail-python/Cargo.toml
+          manylinux: ${{ matrix.manylinux || 'auto' }}
+      # Install the wheel on the newest CPython in a container with no Rust
+      # toolchain; --only-binary makes pip fail rather than build from source.
+      - name: Install and test in a container without Rust
+        if: runner.os == 'Linux'
+        run: |
+          docker run --rm -v "$PWD:/work" -w /work ${{ matrix.image }} sh -euc '
+            if command -v cargo || command -v rustc; then echo "Rust found" >&2; exit 1; fi
+            pip install --only-binary :all: --no-index --find-links dist langmail
+            pip install pytest
+            cd / && python -m pytest /work/crates/langmail-python/tests/ -v
+          '
+      - uses: actions/setup-python@v6
+        if: runner.os == 'Windows'
+        with:
+          python-version: "3.14"
+      - name: Install and test
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          pip install --only-binary :all: --no-index --find-links dist langmail
+          pip install pytest
+          cd / && python -m pytest "$GITHUB_WORKSPACE/crates/langmail-python/tests/" -v
+
   lint:
     name: Lint
     runs-on: ubuntu-latest
