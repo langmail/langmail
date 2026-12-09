@@ -181,7 +181,8 @@ pyo3::create_exception!(langmail, ParseError, pyo3::exceptions::PyValueError);
 /// Preprocess a raw email into an LLM-ready structure.
 ///
 /// Accepts raw email bytes (RFC 5322 / EML format) and returns a structured
-/// object with clean body text and metadata.
+/// object with clean body text and metadata. HTML text the reader cannot see
+/// (`display:none`, `font-size:0`, white on white, …) is dropped.
 #[pyfunction]
 fn preprocess(raw: &[u8]) -> PyResult<ProcessedEmail> {
     let result = ::langmail::preprocess(raw).map_err(|e| ParseError::new_err(e.to_string()))?;
