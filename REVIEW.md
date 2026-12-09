@@ -18,5 +18,7 @@ commit.
 - A change to the Node bindings commits the regenerated
   `packages/langmail/native.js` and `native.d.ts`, and a new public binding
   is added to the allow-list in `index.js` and `index.d.ts`
-- A fix to extraction has a test with an `.eml` fixture, anonymized
-  (`anonymize-fixture` skill)
+- A fix to extraction has a test with an `.eml` fixture, anonymized as
+  `.agents/skills/anonymize-fixture/SKILL.md` says
+- A breaking change has a `!` in the PR title, the only place
+  `release.yml` reads it
