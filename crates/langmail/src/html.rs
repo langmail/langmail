@@ -47,7 +47,44 @@ pub fn html_to_markdown(html: &str) -> String {
         .build();
 
     let md = converter.convert(html).unwrap_or_default();
-    collapse_whitespace(&md)
+    collapse_whitespace(&unescape_angle_brackets(&md))
+}
+
+/// Undo the backslash htmd puts before `<` (and before a `>` that starts a
+/// text node), so text like `&lt;id@example.com&gt;` reads as
+/// `<id@example.com>`. htmd escapes them so the Markdown is not read as raw
+/// HTML or a block quote, which an LLM doesn't need.
+///
+/// htmd doubles every literal backslash in a node it escapes, so a `<` or
+/// `>` after an odd run of backslashes carries htmd's escape: drop one. A
+/// `>` that starts a line keeps its escape, because without it the line
+/// would read as quoted text and quote stripping would drop it.
+fn unescape_angle_brackets(md: &str) -> String {
+    let mut out = String::with_capacity(md.len());
+    let mut backslashes = 0usize;
+    let mut line_start = true;
+    for ch in md.chars() {
+        match ch {
+            '\\' => {
+                backslashes += 1;
+                continue;
+            }
+            '<' | '>' if backslashes % 2 == 1 && !(ch == '>' && line_start) => {
+                backslashes -= 1;
+            }
+            _ => {}
+        }
+        out.extend(std::iter::repeat_n('\\', backslashes));
+        backslashes = 0;
+        out.push(ch);
+        if ch == '\n' {
+            line_start = true;
+        } else if !ch.is_whitespace() {
+            line_start = false;
+        }
+    }
+    out.extend(std::iter::repeat_n('\\', backslashes));
+    out
 }
 
 /// Collapse runs of whitespace and limit consecutive blank lines to two.
@@ -270,6 +307,35 @@ mod tests {
             !text.contains("| ---"),
             "no table divider expected, got: {text}"
         );
+    }
+
+    #[test]
+    fn test_angle_bracket_entities_not_escaped() {
+        let html = "<p>Message ID: &lt;owner/repo/pull/42@example.com&gt;</p><p>a <b>b</b>&gt; c &lt;tag&gt;</p>";
+        let text = html_to_markdown(html);
+        assert!(
+            text.contains("Message ID: <owner/repo/pull/42@example.com>"),
+            "got: {text}"
+        );
+        assert!(text.contains("a **b**> c <tag>"), "got: {text}");
+        assert!(
+            !text.contains("\\<") && !text.contains("\\>"),
+            "got: {text}"
+        );
+    }
+
+    #[test]
+    fn test_line_start_gt_keeps_escape() {
+        // Unescaped, the line would read as a quote and quote stripping would
+        // drop it.
+        let text = html_to_markdown("<p>&gt; not a quote</p>");
+        assert!(text.contains("\\> not a quote"), "got: {text}");
+    }
+
+    #[test]
+    fn test_literal_backslash_before_lt_kept() {
+        let text = html_to_markdown("<p>C:\\dir &lt;x&gt; and *star*</p>");
+        assert!(text.contains("C:\\\\dir <x>"), "got: {text}");
     }
 
     #[test]

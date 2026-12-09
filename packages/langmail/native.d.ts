@@ -108,7 +108,12 @@ export declare function preprocessGmail(msgJson: string, options?: PreprocessOpt
 export interface PreprocessOptions {
   /** Whether to strip quoted reply content. Default: true. */
   stripQuotes?: boolean
-  /** Whether to strip email signatures. Default: true. */
+  /**
+   * Whether to strip email signatures and trailing footer boilerplate
+   * (unsubscribe / preference links, "You are receiving this because…",
+   * the sender's postal address and copyright line). The signature is
+   * returned in `signature`; the footer is dropped. Default: true.
+   */
   stripSignature?: boolean
   /** Maximum body length in characters. 0 = no limit. Default: 0. */
   maxBodyLength?: number

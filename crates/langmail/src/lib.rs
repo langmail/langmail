@@ -1,5 +1,6 @@
 pub mod adapters;
 mod cta;
+mod footer;
 mod html;
 mod newsletter;
 mod quotes;
@@ -173,9 +174,9 @@ fn process_post_parse(
         raw_body.clone()
     };
 
-    // Conditionally strip signature
+    // Conditionally strip the trailing footer, then the signature above it
     let (clean_body, signature) = if options.strip_signature {
-        signature::extract_signature(&body)
+        signature::extract_signature(&footer::strip_footer(&body))
     } else {
         (body, None)
     };
