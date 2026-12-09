@@ -47,15 +47,15 @@
 // compile cleanly against them.
 
 export {
-  /** Parse raw email bytes (RFC 5322 / `.eml`) into a `ProcessedEmail`. */
+  /** Preprocess a raw email (RFC 5322 / `.eml` bytes) into an LLM-ready structure. */
   preprocess,
-  /** Same as `preprocess`, with `PreprocessOptions`. */
+  /** Preprocess a raw email with custom options. */
   preprocessWithOptions,
-  /** Same as `preprocess`, but takes a string. */
+  /** Same as `preprocess` but accepts a string instead of a Buffer. */
   preprocessString,
-  /** Render a `ProcessedEmail` as a plain-text block for an LLM prompt. */
+  /** Format a preprocessed email as an LLM-ready context string. */
   toLlmContext,
-  /** Same as `toLlmContext`, with `LlmContextOptions` (e.g. thread history). */
+  /** Format a preprocessed email as an LLM-ready context string with options. */
   toLlmContextWithOptions,
   /** Old name of `RenderMode`, kept for compatibility. */
   NapiRenderMode,
@@ -87,7 +87,7 @@ export type {
 } from './native'
 
 export {
-  /** Preprocess a Gmail API message (`users.messages.get`, `format: 'full'`). */
+  /** Preprocess a Gmail API message through langmail's cleaning pipeline. */
   preprocessGmail,
 } from './src/adapters/gmail'
 export type {

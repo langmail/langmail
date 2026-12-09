@@ -10,7 +10,8 @@
 //! - [`preprocess`] parses raw email bytes; [`preprocess_with_options`]
 //!   takes [`PreprocessOptions`].
 //! - [`adapters::preprocess_gmail`] takes a Gmail API `users.messages.get`
-//!   response (`format: "full"`) as JSON.
+//!   response (`format: "full"`) as JSON;
+//!   [`adapters::preprocess_gmail_with_options`] takes options too.
 //! - [`ProcessedEmail::to_llm_context`] renders the result as a compact
 //!   block for a prompt; [`ProcessedEmail::to_llm_context_with_options`]
 //!   can append the quoted thread history.

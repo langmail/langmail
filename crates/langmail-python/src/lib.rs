@@ -213,9 +213,12 @@ fn preprocess_string(raw: &str) -> PyResult<ProcessedEmail> {
 ///     ParseError: If `raw` cannot be parsed as an email message.
 ///
 /// Example:
-///     >>> opts = PreprocessOptions(strip_quotes=False, max_body_length=4000)
-///     >>> email = preprocess_with_options(raw, opts)
-///     >>> print(to_llm_context(email))
+///     >>> import langmail
+///     >>> with open("message.eml", "rb") as f:
+///     ...     raw = f.read()
+///     >>> opts = langmail.PreprocessOptions(strip_quotes=False, max_body_length=4000)
+///     >>> email = langmail.preprocess_with_options(raw, opts)
+///     >>> print(langmail.to_llm_context(email))
 #[pyfunction]
 fn preprocess_with_options(raw: &[u8], options: &PreprocessOptions) -> PyResult<ProcessedEmail> {
     let core_options = ::langmail::PreprocessOptions {

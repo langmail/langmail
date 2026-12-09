@@ -1,4 +1,4 @@
-"""Checks that `langmail.pyi` matches the built module, so the stub cannot drift."""
+"""Checks that `langmail.pyi` matches the built module's names, kinds and signatures."""
 
 import subprocess
 import sys

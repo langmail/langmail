@@ -136,7 +136,7 @@ import { readFileSync } from "fs";
 const raw = readFileSync("message.eml");
 const email = preprocess(raw);
 
-// Or from a string (e.g. Gmail API response)
+// Or from a raw message you already hold as a string
 const fromString = preprocessString(rawEmailString);
 
 console.log(email.body);

@@ -1,8 +1,9 @@
 """Turns raw email into clean Markdown for LLMs.
 
-Type stub for the native `langmail` module. The docstrings live in the
-Rust source (`crates/langmail-python/src/lib.rs`); `help(langmail)` shows
-them. `tests/test_stub.py` checks this stub against the built module.
+Type stub for the native `langmail` module. It holds no docstrings: they
+live in the Rust source (`crates/langmail-python/src/lib.rs`), and
+`help(langmail)` shows them. `tests/test_stub.py` checks this stub against
+the built module.
 """
 
 from typing import Optional, final
@@ -26,8 +27,6 @@ __all__ = [
 
 @final
 class CallToAction:
-    """A primary call-to-action link extracted from an HTML email."""
-
     @property
     def url(self) -> str: ...
     @property
@@ -37,8 +36,6 @@ class CallToAction:
 
 @final
 class Address:
-    """An email address with optional display name."""
-
     @property
     def name(self) -> Optional[str]: ...
     @property
@@ -46,8 +43,6 @@ class Address:
 
 @final
 class ThreadMessage:
-    """A single message extracted from a quoted reply chain."""
-
     @property
     def sender(self) -> str: ...
     @property
@@ -57,23 +52,17 @@ class ThreadMessage:
 
 @final
 class RenderMode:
-    """Controls how `to_llm_context_with_options` renders the email body."""
-
     LatestOnly: RenderMode
     ThreadHistory: RenderMode
     def __int__(self) -> int: ...
 
 @final
 class LlmContextOptions:
-    """Options for `to_llm_context_with_options`."""
-
     render_mode: RenderMode
     def __new__(cls, render_mode: RenderMode = ...) -> LlmContextOptions: ...
 
 @final
 class ProcessedEmail:
-    """Preprocessed email output optimized for LLM consumption."""
-
     @property
     def body(self) -> str: ...
     @property
@@ -107,8 +96,6 @@ class ProcessedEmail:
 
 @final
 class PreprocessOptions:
-    """Options for customizing preprocessing behavior."""
-
     strip_quotes: bool
     strip_signature: bool
     max_body_length: int
@@ -119,25 +106,13 @@ class PreprocessOptions:
         max_body_length: int = 0,
     ) -> PreprocessOptions: ...
 
-class ParseError(ValueError):
-    """Raised when the input cannot be parsed as an email message."""
+class ParseError(ValueError): ...
 
-def preprocess(raw: bytes) -> ProcessedEmail:
-    """Preprocess raw email bytes (RFC 5322 / `.eml`) into a `ProcessedEmail`."""
-
-def preprocess_string(raw: str) -> ProcessedEmail:
-    """Same as `preprocess`, but takes a string."""
-
-def preprocess_with_options(raw: bytes, options: PreprocessOptions) -> ProcessedEmail:
-    """Same as `preprocess`, with `PreprocessOptions`."""
-
+def preprocess(raw: bytes) -> ProcessedEmail: ...
+def preprocess_string(raw: str) -> ProcessedEmail: ...
+def preprocess_with_options(raw: bytes, options: PreprocessOptions) -> ProcessedEmail: ...
 def preprocess_gmail(
     msg_json: str, options: Optional[PreprocessOptions] = None
-) -> ProcessedEmail:
-    """Preprocess a Gmail API message (`json.dumps` of a `format='full'` response)."""
-
-def to_llm_context(email: ProcessedEmail) -> str:
-    """Render a `ProcessedEmail` as a plain-text block for an LLM prompt."""
-
-def to_llm_context_with_options(email: ProcessedEmail, options: LlmContextOptions) -> str:
-    """Same as `to_llm_context`, with `LlmContextOptions` (e.g. thread history)."""
+) -> ProcessedEmail: ...
+def to_llm_context(email: ProcessedEmail) -> str: ...
+def to_llm_context_with_options(email: ProcessedEmail, options: LlmContextOptions) -> str: ...
