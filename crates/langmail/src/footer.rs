@@ -4,9 +4,9 @@ use regex::Regex;
 /// Lines longer than this are prose, never footer boilerplate.
 const MAX_FOOTER_LINE_CHARS: usize = 300;
 
-/// Phrases that only appear in sender footers. Bare words such as
-/// "unsubscribe" in prose do not count, so a personal email that mentions
-/// them keeps its last paragraph.
+/// Phrases that appear in sender footers. Each counts as one footer signal,
+/// and a cut takes two, so a personal email whose last line happens to say
+/// "please update your settings" keeps it.
 static PHRASE_MARKERS: Lazy<Regex> = Lazy::new(|| {
     Regex::new(
         r"(?ix)
@@ -15,41 +15,47 @@ static PHRASE_MARKERS: Lazy<Regex> = Lazy::new(|| {
         | \bthis\s+(?:e-?mail|message)\s+was\s+(?:sent|intended|addressed)\s+(?:to|for)\b
         | \breply\s+to\s+this\s+e-?mail\s+directly\b
         | \bto\s+(?:unsubscribe|opt\s+out|stop\s+receiving)(?:\s*[,:.]|\s+from\s+(?:this|these|our|all|future)\b)
-        | ^unsubscribe\b
-        | \b(?:manage|update|change)\s+(?:your\s+)?(?:e-?mail\s+|notification\s+|subscription\s+)?(?:preferences|settings|subscriptions?)\b
+        | ^unsubscribe(?:\s+here)?\s*:
+        | \b(?:manage|update|change)\s+your\s+(?:e-?mail\s+|notification\s+|subscription\s+)?(?:preferences|subscriptions?)\b
         | \bview\s+(?:this\s+(?:e-?mail|message)\s+)?in\s+(?:your\s+|a\s+|the\s+)?(?:web\s+)?browser\b
         | \bif\s+you\s+no\s+longer\s+wish\s+to\s+receive\b
-        | \b(?:abbestellen|abmelden|newsletter\s+abbestellen)\b
+        | \b(?:newsletter|e-?mails?)\s+(?:abbestellen|abmelden)\b
         | \bdiese\s+e-?mail\s+wurde\s+an\b
         ",
     )
     .unwrap()
 });
 
-/// Link text (rendered as `[text]` by the HTML converter) that marks a
-/// footer link.
+/// Link text (rendered as `[text]` by the HTML converter) that names a
+/// footer link, such as `[Unsubscribe]` or `[Manage preferences]`. Text that
+/// invites reading (`[Read the new Privacy Policy]`) is a call to action, not
+/// a footer link.
 static LINK_MARKER: Lazy<Regex> = Lazy::new(|| {
     Regex::new(
-        r"(?i)\[[^\[\]]{0,60}\b(?:unsubscribe|opt[\s-]out|(?:e-?mail\s+|notification\s+)?preferences|notification\s+settings|e-?mail\s+settings|privacy(?:\s+policy)?|view\s+(?:it\s+)?(?:in|on)\s+(?:your\s+)?(?:browser|web)|view\s+online|abbestellen|abmelden|datenschutz)\b[^\[\]]{0,60}\]",
+        r"(?i)\[(?:[^\[\]]{0,30}\s)?(?:unsubscribe|opt[\s-]out|preferences|notification\s+settings|e-?mail\s+settings|privacy|view\s+(?:it\s+)?(?:in|on)\s+(?:your\s+)?(?:browser|web|github)|view\s+online|abbestellen|abmelden|datenschutz)\b[^\[\]]{0,30}\]",
     )
     .unwrap()
 });
 
+/// Link text that opens with a verb asking the reader to read something.
+static READ_LINK: Lazy<Regex> =
+    Lazy::new(|| Regex::new(r"(?i)^\[\s*(?:read|review|see|learn|check|open)\b").unwrap());
+
 /// Copyright and legal lines.
 static COPYRIGHT: Lazy<Regex> = Lazy::new(|| {
-    Regex::new(r"(?i)©|\(c\)\s*\d{4}|\bcopyright\s+(?:©\s*)?\d{4}|\ball\s+rights\s+reserved\b")
-        .unwrap()
+    Regex::new(r"(?i)©|\(c\)\s*\d{4}|\bcopyright\s+\d{4}|\ball\s+rights\s+reserved\b").unwrap()
 });
 
-/// Postal-address-like lines: a street with a house number, or a postal
-/// code next to a place name.
+/// Postal-address-like lines: a house number and a capitalised street name,
+/// a German street, a US state and ZIP code, or a postal code and a city
+/// ending a line or comma-separated part.
 static ADDRESS: Lazy<Regex> = Lazy::new(|| {
     Regex::new(
-        r"(?ix)
-        \b\d{1,6}\s+(?:[\p{L}.'-]+\s+){0,4}(?:street|st\.?|avenue|ave\.?|road|rd\.?|boulevard|blvd\.?|drive|dr\.?|lane|ln\.?|way|place|pl\.?|square|suite|floor)(?:\W|$)
-        | \b[\p{L}-]+(?:straße|strasse|str\.|weg|allee|platz|gasse)\s+\d{1,4}
+        r"(?x)
+        \b\d{1,6}\s+(?:\p{Lu}[\p{L}.'-]*\s+){1,4}(?:Street|St\.|Avenue|Ave\.?|Road|Rd\.?|Boulevard|Blvd\.?|Drive|Dr\.|Lane|Ln\.|Way|Place|Square)(?:\W|$)
+        | \b\p{Lu}[\p{L}-]*(?:straße|strasse|str\.|weg|allee|platz|gasse)\s+\d{1,4}
         | ,\s*[A-Z]{2}\s+\d{5}(?:-\d{4})?\b
-        | (?:^|,\s*)\d{4,5}\s+\p{Lu}\p{Ll}+
+        | (?:^|,\s*)(?:[A-Z]-)?\d{5}\s+\p{Lu}\p{Ll}+(?:\s+\p{Lu}\p{Ll}+)?\s*(?:,|\(|$)
         ",
     )
     .unwrap()
@@ -65,13 +71,12 @@ enum Kind {
     Blank,
     Separator,
     /// A footer marker, with how many footer signals it carries.
-    Marker {
-        phrase: bool,
-        signals: usize,
-    },
-    /// Copyright or postal address: boilerplate on its own, but not enough
-    /// to call the block a footer.
+    Marker(usize),
+    /// Copyright or postal address: boilerplate, but not enough to call a
+    /// block a footer.
     Legal,
+    /// Plain links. They don't end the trailing run, so a marker above
+    /// them can still start the footer, but the cut never climbs over them.
     LinkOnly,
     Content,
 }
@@ -89,14 +94,14 @@ fn classify(line: &str) -> Kind {
     {
         return Kind::Separator;
     }
-    let phrase = PHRASE_MARKERS.is_match(t);
-    let links = LINK_MARKER.find_iter(t).count();
+    let phrases = PHRASE_MARKERS.find_iter(t).count();
+    let links = LINK_MARKER
+        .find_iter(t)
+        .filter(|m| !READ_LINK.is_match(m.as_str()))
+        .count();
     let legal = COPYRIGHT.is_match(t) || ADDRESS.is_match(t);
-    if phrase || links > 0 {
-        return Kind::Marker {
-            phrase,
-            signals: links + usize::from(phrase) + usize::from(legal),
-        };
+    if phrases + links > 0 {
+        return Kind::Marker(phrases + links + usize::from(legal));
     }
     if legal {
         return Kind::Legal;
@@ -111,10 +116,10 @@ fn classify(line: &str) -> Kind {
 /// are receiving this", the sender's postal address and copyright) from the
 /// end of an email body.
 ///
-/// A block counts as a footer only when it ends the body, holds a footer
-/// marker, and either has a footer phrase or at least two footer signals,
-/// so a lone `[Unsubscribe]` link or an address in the middle of a message
-/// stays.
+/// A block counts as a footer only when it ends the body and carries at
+/// least two footer signals from its first marker down, so a lone
+/// `[Unsubscribe]` link, a single footer-like sentence or an address in the
+/// middle of a message stays.
 pub fn strip_footer(body: &str) -> String {
     let lines: Vec<&str> = body.lines().collect();
     let kinds: Vec<Kind> = lines.iter().map(|l| classify(l)).collect();
@@ -125,22 +130,20 @@ pub fn strip_footer(body: &str) -> String {
         run_start -= 1;
     }
 
-    // Its topmost marker, and what the run below it carries.
-    let Some(top) = (run_start..kinds.len()).find(|&i| matches!(kinds[i], Kind::Marker { .. }))
-    else {
+    // Its topmost marker, and the footer signals from there down.
+    let Some(top) = (run_start..kinds.len()).find(|&i| matches!(kinds[i], Kind::Marker(_))) else {
         return body.to_string();
     };
-    let mut has_phrase = false;
-    let mut signals = 0;
-    for kind in &kinds[top..] {
-        match *kind {
-            Kind::Marker { phrase, signals: s } => {
-                has_phrase |= phrase;
-                signals += s;
-            }
-            Kind::Legal => signals += 1,
-            _ => {}
-        }
+    let signals: usize = kinds[top..]
+        .iter()
+        .map(|kind| match *kind {
+            Kind::Marker(s) => s,
+            Kind::Legal => 1,
+            _ => 0,
+        })
+        .sum();
+    if signals < 2 {
+        return body.to_string();
     }
 
     // Extend the cut upward over separators, blank lines and legal lines,
@@ -148,13 +151,13 @@ pub fn strip_footer(body: &str) -> String {
     let mut cut = top;
     while cut > run_start && matches!(kinds[cut - 1], Kind::Blank | Kind::Separator | Kind::Legal) {
         cut -= 1;
-        if kinds[cut] == Kind::Legal {
-            signals += 1;
-        }
     }
-
-    if !has_phrase && signals < 2 {
-        return body.to_string();
+    // Legal lines in the same paragraph as content above them (a venue's
+    // name and address) belong to the content.
+    while cut < top && cut > 0 && kinds[cut] == Kind::Legal && kinds[cut - 1] == Kind::Content {
+        while cut < top && kinds[cut] == Kind::Legal {
+            cut += 1;
+        }
     }
 
     lines[..cut].join("\n")
@@ -190,13 +193,50 @@ mod tests {
 
     #[test]
     fn keeps_cta_link_above_footer() {
-        let body = "Your report is ready.\n\n[Open report]\n\nYou are receiving this email because you signed up.";
+        let body = "Your report is ready.\n\n[Open report]\n\nYou are receiving this email because you signed up.\n[Unsubscribe]";
         assert_eq!(strip_footer(body), "Your report is ready.\n\n[Open report]");
     }
 
     #[test]
     fn keeps_prose_mentioning_unsubscribe() {
         let body = "Hi Sam,\n\nlet me know if you want me to unsubscribe you from the list.";
+        assert_eq!(strip_footer(body), body);
+    }
+
+    #[test]
+    fn keeps_single_footer_like_sentence() {
+        for last in [
+            "Please update your preferences in the print app before Friday.",
+            "Unsubscribe me from the old list though, it is spamming me.",
+            "This email was sent to the whole team by mistake, sorry!",
+            "kannst du mich bitte vom Kurs abmelden?",
+            "You received this message because you are subscribed to the Party group.",
+        ] {
+            let body = format!("Hi Sam,\n\n{last}");
+            assert_eq!(strip_footer(&body), body);
+        }
+    }
+
+    #[test]
+    fn keeps_numbers_and_plain_words_out_of_addresses() {
+        let body = "Hi Sam,\n\n2025 Revenue was up 12%\n\nSee you at 10 at the usual place.\n\nTo unsubscribe, reply STOP.";
+        assert_eq!(strip_footer(body), body);
+        let body = "Numbers:\n\n2025 Revenue was up 12%\n\n© 2026 Example Inc. · [Unsubscribe]";
+        assert_eq!(strip_footer(body), "Numbers:\n\n2025 Revenue was up 12%");
+    }
+
+    #[test]
+    fn keeps_address_in_content_paragraph() {
+        let body = "Your stay is confirmed.\n\nHotel Example\n12 Harbour Road\n12345 Springfield\n\n[Manage preferences] [Privacy policy]";
+        assert_eq!(
+            strip_footer(body),
+            "Your stay is confirmed.\n\nHotel Example\n12 Harbour Road\n12345 Springfield"
+        );
+    }
+
+    #[test]
+    fn keeps_read_privacy_policy_cta() {
+        let body = "We have updated our Privacy Policy.\n\n[Read the new Privacy Policy]\n\n© 2026 Example Inc.";
         assert_eq!(strip_footer(body), body);
     }
 

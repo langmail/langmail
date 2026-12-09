@@ -55,8 +55,10 @@ pub fn html_to_markdown(html: &str) -> String {
 /// `<id@example.com>`. htmd escapes them so the Markdown is not read as raw
 /// HTML or a block quote, which an LLM doesn't need.
 ///
-/// htmd doubles every literal backslash in a node it escapes, so a `<` or
-/// `>` after an odd run of backslashes carries htmd's escape: drop one. A
+/// htmd doubles every literal backslash in a text node it escapes, so a `<`
+/// or `>` after an odd run of backslashes carries htmd's escape: drop one.
+/// Code spans and `<pre>` are not escaped by htmd, so a literal `\<` there
+/// loses its backslash too; that is rare enough to accept. A
 /// `>` that starts a line keeps its escape, because without it the line
 /// would read as quoted text and quote stripping would drop it.
 fn unescape_angle_brackets(md: &str) -> String {
