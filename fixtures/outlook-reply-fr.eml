@@ -1,0 +1,60 @@
+From: Camille Exemple <camille@example.org>
+To: Louis Martin <louis@example.com>
+Subject: RE: Livraison
+Date: Mon, 2 Dec 2026 11:02:00 +0100
+Message-ID: <outlook-fr-002@example.org>
+In-Reply-To: <outlook-fr-001@example.com>
+MIME-Version: 1.0
+Content-Type: multipart/alternative; boundary="_000_outlookfr_"
+
+--_000_outlookfr_
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: 8bit
+
+Bonjour Louis,
+
+Merci d'envoyer la livraison à Lyon, pas à Paris.
+
+Camille
+________________________________
+De : Louis Martin <louis@example.com>
+Envoyé : lundi 2 décembre 2026 10:15
+À : Camille Exemple <camille@example.org>
+Objet : Livraison
+
+Bonjour Camille,
+
+Merci d'envoyer la livraison à Paris.
+
+Louis
+
+--_000_outlookfr_
+Content-Type: text/html; charset="utf-8"
+Content-Transfer-Encoding: 8bit
+
+<html><head><meta http-equiv="Content-Type" content="text/html; charset=utf-8"></head>
+<body dir="ltr">
+<div style="font-family: Aptos, sans-serif; font-size: 12pt;">Bonjour Louis,</div>
+<div style="font-family: Aptos, sans-serif; font-size: 12pt;"><br></div>
+<div style="font-family: Aptos, sans-serif; font-size: 12pt;">Merci d'envoyer la livraison à Lyon, pas à Paris.</div>
+<div style="font-family: Aptos, sans-serif; font-size: 12pt;"><br></div>
+<div style="font-family: Aptos, sans-serif; font-size: 12pt;">Camille</div>
+<div id="appendonsend"></div>
+<hr style="display:inline-block;width:98%" tabindex="-1">
+<div id="divRplyFwdMsg" dir="ltr"><font face="Calibri, sans-serif" style="font-size:11pt" color="#000000"><b>De&nbsp;:</b> Louis Martin &lt;louis@example.com&gt;<br>
+<b>Envoyé&nbsp;:</b> lundi 2 décembre 2026 10:15<br>
+<b>À&nbsp;:</b> Camille Exemple &lt;camille@example.org&gt;<br>
+<b>Objet&nbsp;:</b> Livraison</font>
+<div>&nbsp;</div>
+</div>
+<div>
+<div dir="ltr">Bonjour Camille,</div>
+<div dir="ltr"><br></div>
+<div dir="ltr">Merci d'envoyer la livraison à Paris.</div>
+<div dir="ltr"><br></div>
+<div dir="ltr">Louis</div>
+</div>
+</body>
+</html>
+
+--_000_outlookfr_--

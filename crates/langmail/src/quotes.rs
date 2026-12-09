@@ -5,7 +5,9 @@ use regex::Regex;
 ///
 /// These cover the most common email clients:
 /// - Gmail: "On <date>, <name> <email> wrote:"
-/// - Outlook: "-----Original Message-----" or "From: ... Sent: ..."
+/// - Outlook: "-----Original Message-----" or a "From: ... Sent: ..." header
+///   block, in English, German, French and Spanish, as plain text or as the
+///   Markdown that `html_to_markdown` makes of Outlook's HTML reply header
 /// - Apple Mail: "On <date>, at <time>, <name> wrote:"
 /// - Generic: "> " prefixed lines
 /// - Various localized patterns (German, French, Spanish)
@@ -17,10 +19,21 @@ static QUOTE_HEADERS: Lazy<Vec<Regex>> = Lazy::new(|| {
     [
         // Gmail / generic: "On <date>, <name> wrote:"
         r"(?m)^On .{10,80} wrote:\s*$",
-        // Outlook: "-----Original Message-----"
-        r"(?m)^-{2,}\s*Original Message\s*-{2,}\s*$",
-        // Outlook-style header block: "From: ... Sent: ..."
-        r"(?m)^From:\s+.+\nSent:\s+",
+        // Outlook: "-----Original Message-----" and its German, French and
+        // Spanish translations
+        r"(?mi)^-{2,}\s*(?:Original Message|Ursprüngliche Nachricht|Message d['’]origine|Mensaje original)\s*-{2,}\s*$",
+        // Outlook header block: a "from" line directly followed by a "sent"
+        // line ("Von:"/"Gesendet:", "De :"/"Envoyé :", "De:"/"Enviado el:")
+        concat!(
+            r"(?m)^[ \t]*(?:From|Von|De)[ \t\u{A0}\u{202F}]*:[ \t\u{A0}\u{202F}]+.+\n",
+            r"[ \t]*(?:Sent|Gesendet|Envoyé|Enviado(?: el)?)[ \t\u{A0}\u{202F}]*:\s+",
+        ),
+        // The same block from Outlook HTML, labels in bold. Header lines that
+        // sit in separate <div>s come out with a blank line between them.
+        concat!(
+            r"(?m)^[ \t]*\*\*(?:From|Von|De)[ \t\u{A0}\u{202F}]*:\*\*[ \t\u{A0}\u{202F}]+.+\n(?:[ \t\r]*\n)?",
+            r"[ \t]*\*\*(?:Sent|Gesendet|Envoyé|Enviado(?: el)?)[ \t\u{A0}\u{202F}]*:\*\*\s+",
+        ),
         // Apple Mail: "On <date>, at <time>,"
         r"(?m)^On .{10,80}, at .{4,20}, .{1,60} wrote:\s*$",
         // German: "Am <date> schrieb <name>:"
@@ -54,6 +67,10 @@ pub fn strip_quotes(body: &str) -> String {
         }
     }
 
+    if earliest_quote_start == body.len() {
+        return body.to_string();
+    }
+
     // Also handle the case where the entire email is ">" quoted lines
     // from the very beginning (bottom-posting). In that case, try to
     // find the non-quoted portion.
@@ -76,7 +93,27 @@ pub fn strip_quotes(body: &str) -> String {
         }
     }
 
-    body[..earliest_quote_start].to_string()
+    strip_trailing_rule(&body[..earliest_quote_start]).to_string()
+}
+
+/// Drop a horizontal rule left at the end of the text once the quote below it
+/// is cut, such as the `<hr>` Outlook on the web puts above its reply header.
+fn strip_trailing_rule(text: &str) -> &str {
+    let trimmed = text.trim_end();
+    let last_line_start = trimmed.rfind('\n').map_or(0, |i| i + 1);
+    let last_line: String = trimmed[last_line_start..]
+        .chars()
+        .filter(|c| !c.is_whitespace())
+        .collect();
+    let is_rule = last_line.len() >= 3
+        && ["*", "-", "_"]
+            .iter()
+            .any(|mark| last_line.chars().all(|c| c.to_string() == *mark));
+    if is_rule {
+        &trimmed[..last_line_start]
+    } else {
+        text
+    }
 }
 
 #[cfg(test)]
@@ -124,6 +161,106 @@ mod tests {
             result.contains("Forwarded content"),
             "forwarded body should not be stripped"
         );
+    }
+
+    fn assert_stripped(body: &str, kept: &str, cut: &str) {
+        let result = strip_quotes(body);
+        assert!(result.contains(kept), "{kept:?} missing from {result:?}");
+        assert!(!result.contains(cut), "{cut:?} left in {result:?}");
+    }
+
+    #[test]
+    fn test_outlook_header_block_german() {
+        assert_stripped(
+            "Bitte nach Berlin.\n\nVon: Max Mustermann <max@example.com>\nGesendet: Montag, 2. Dezember 2026 10:15\nAn: Erika\nBetreff: Lieferung\n\nBitte nach München.\n",
+            "Bitte nach Berlin.",
+            "München",
+        );
+    }
+
+    #[test]
+    fn test_outlook_header_block_french() {
+        for space in [" ", "\u{A0}", "\u{202F}"] {
+            assert_stripped(
+                &format!("Merci.\n\nDe{space}: Max <max@example.com>\r\nEnvoyé{space}: lundi 2 décembre 2026\r\nÀ{space}: Erika\r\nObjet{space}: Livraison\r\n\r\nAncien texte\r\n"),
+                "Merci.",
+                "Ancien texte",
+            );
+        }
+    }
+
+    #[test]
+    fn test_outlook_header_block_spanish() {
+        for sent in ["Enviado el:", "Enviado:"] {
+            assert_stripped(
+                &format!("Gracias.\n\nDe: Max <max@example.com>\n{sent} lunes, 2 de diciembre de 2026\nPara: Erika\nAsunto: Entrega\n\nTexto anterior\n"),
+                "Gracias.",
+                "Texto anterior",
+            );
+        }
+    }
+
+    #[test]
+    fn test_outlook_header_block_markdown_bold() {
+        for (from, sent) in [
+            ("From", "Sent"),
+            ("Von", "Gesendet"),
+            ("De :", "Envoyé :"),
+            ("De", "Enviado el"),
+        ] {
+            let from = if from.ends_with(':') {
+                from.to_string()
+            } else {
+                format!("{from}:")
+            };
+            let sent = if sent.ends_with(':') {
+                sent.to_string()
+            } else {
+                format!("{sent}:")
+            };
+            // Header lines on consecutive lines, and in separate paragraphs.
+            for gap in ["\n", "\n\n"] {
+                assert_stripped(
+                    &format!("New text.\n\n* * *\n\n **{from}** Max \\<max@example.com>{gap}**{sent}** Monday\n\nOld text\n"),
+                    "New text.",
+                    "Old text",
+                );
+                assert!(!strip_quotes(&format!(
+                    "New text.\n\n* * *\n\n**{from}** Max{gap}**{sent}** Monday\n"
+                ))
+                .contains("* * *"));
+            }
+        }
+    }
+
+    #[test]
+    fn test_outlook_label_in_prose_kept() {
+        let body =
+            "Von: Berlin nach Hamburg\nfahren wir morgen.\n\nDe: 9h à 17h\n\nGesendet: alles\n";
+        assert_eq!(strip_quotes(body), body);
+    }
+
+    #[test]
+    fn test_localized_original_message_separators() {
+        for separator in [
+            "-----Ursprüngliche Nachricht-----",
+            "-----Message d'origine-----",
+            "-----Message d’origine-----",
+            "-----Mensaje original-----",
+            "----- Original message -----",
+        ] {
+            assert_stripped(
+                &format!("New text.\n\n{separator}\nOld text\n"),
+                "New text.",
+                "Old text",
+            );
+        }
+    }
+
+    #[test]
+    fn test_trailing_rule_kept_without_quote() {
+        let body = "Text\n\n* * *\n";
+        assert_eq!(strip_quotes(body), body);
     }
 
     #[test]
