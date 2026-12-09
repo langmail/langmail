@@ -249,7 +249,7 @@ Tokens per email (`o200k_base`), as [`bench/run.sh`](https://github.com/langmail
 
 <!-- TODO(#68): paste the table bench/run.sh prints here before merge -->
 
-What langmail does not clean yet, so the table shows little or no saving there: quoted replies under non-English Outlook headers ([#64](https://github.com/langmail/langmail/issues/64)) and English Outlook HTML replies ([#78](https://github.com/langmail/langmail/issues/78)), text hidden with CSS such as `display:none` ([#65](https://github.com/langmail/langmail/issues/65)), and footer boilerplate like unsubscribe links ([#66](https://github.com/langmail/langmail/issues/66)).
+What langmail does not clean yet: quoted replies under non-English Outlook headers ([#64](https://github.com/langmail/langmail/issues/64)) and in English Outlook HTML replies ([#78](https://github.com/langmail/langmail/issues/78), `outlook-scope-change.eml` in the table), text hidden with CSS such as `display:none` ([#65](https://github.com/langmail/langmail/issues/65)), and footer boilerplate like unsubscribe links ([#66](https://github.com/langmail/langmail/issues/66)). Where the emails in the table contain them, langmail saves less.
 
 Reproduce it with `bench/run.sh` from a clone ([`bench/README.md`](https://github.com/langmail/langmail/tree/main/bench)).
 
