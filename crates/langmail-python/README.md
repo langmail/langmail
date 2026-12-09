@@ -66,6 +66,36 @@ Friday works. I'll send the **release notes** tonight.
 - **Multilingual** — detects quote patterns in English, German, French, and Spanish
 - **One function** — `preprocess()` does everything; options available when you need them
 
+## When is the standard library enough?
+
+Python's `email` module (with `policy=policy.default`) plus `html2text` is a different tool for a different job, and for some mail it is all you need. On the emails in [`bench/`](https://github.com/langmail/langmail/tree/main/bench) it decoded every MIME structure, encoded header and charset. langmail earns its place when the mail is long, HTML-heavy or part of a thread.
+
+**The standard library is enough** for simple mail at low volume: a direct plain-text message, a short notification, a forwarded note. There the two outputs come out close in size.
+
+**It is not enough** when:
+
+- **Reply threads:** every quoted older message stays in the text, and the model has to work out which instruction is current. In this synthetic thread the new message holds a payment that the quote below it still asks for:
+
+  ```text
+  please **HOLD** the payment for INV-2291. The second delivery arrived damaged
+  and Tomas is sending a corrected invoice. Do not pay the current one.
+  [...]
+  >> Please pay EUR 4,800 today to Berger Components for INV-2291. Both
+  deliveries are confirmed and the invoice is approved.
+  ```
+
+  langmail returns only the new message and keeps the older ones, oldest first, as structured thread messages.
+- **HTML newsletters and notifications:** layout tables, tracking links and image markup become Markdown noise.
+- **Invisible text:** preheaders padded with zero-width and other invisible characters reach the model as tokens (540 such characters in one login email in the corpus). langmail removes those characters.
+
+Tokens per email (`o200k_base`), as [`bench/run.sh`](https://github.com/langmail/langmail/tree/main/bench) prints them:
+
+<!-- TODO(#68): paste the table bench/run.sh prints here before merge -->
+
+What langmail does not clean yet, so the table shows little or no saving there: quoted replies under non-English Outlook headers ([#64](https://github.com/langmail/langmail/issues/64)) and English Outlook HTML replies ([#78](https://github.com/langmail/langmail/issues/78)), text hidden with CSS such as `display:none` ([#65](https://github.com/langmail/langmail/issues/65)), and footer boilerplate like unsubscribe links ([#66](https://github.com/langmail/langmail/issues/66)).
+
+Reproduce it with `bench/run.sh` from a clone ([`bench/README.md`](https://github.com/langmail/langmail/tree/main/bench)).
+
 ## Install
 
 ```bash

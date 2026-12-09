@@ -1,0 +1,60 @@
+From: Nora Lindqvist <nora.lindqvist@finance.example>
+To: Accounts Payable <ap@finance.example>
+Cc: Tomas Berger <tomas.berger@supplier.example>
+Subject: Re: Invoice INV-2291 from Berger Components
+Date: Thu, 12 Nov 2026 09:14:00 +0100
+Message-ID: <thread-3@finance.example>
+In-Reply-To: <thread-2@supplier.example>
+References: <thread-1@finance.example> <thread-2@supplier.example>
+MIME-Version: 1.0
+Content-Type: multipart/alternative; boundary="b1"
+
+--b1
+Content-Type: text/plain; charset="UTF-8"
+
+Hi team,
+
+please HOLD the payment for INV-2291. The second delivery arrived damaged
+and Tomas is sending a corrected invoice. Do not pay the current one.
+
+Thanks,
+Nora
+
+On Wed, 11 Nov 2026 at 16:02, Tomas Berger <tomas.berger@supplier.example> wrote:
+> Hi Nora,
+>
+> thanks for confirming. Attached is invoice INV-2291 for both deliveries,
+> EUR 4,800 in total, bank details as usual.
+>
+> Best regards,
+> Tomas
+>
+> On Wed, 11 Nov 2026 at 10:30, Nora Lindqvist <nora.lindqvist@finance.example> wrote:
+>> Hi team,
+>>
+>> Please pay EUR 4,800 today to Berger Components for INV-2291. Both
+>> deliveries are confirmed and the invoice is approved.
+>>
+>> Thanks,
+>> Nora
+
+--b1
+Content-Type: text/html; charset="UTF-8"
+
+<div dir="ltr"><p>Hi team,</p>
+<p>please <b>HOLD</b> the payment for INV-2291. The second delivery arrived damaged and Tomas is sending a corrected invoice. Do not pay the current one.</p>
+<p>Thanks,<br>Nora</p></div>
+<div class="gmail_quote"><div dir="ltr" class="gmail_attr">On Wed, 11 Nov 2026 at 16:02, Tomas Berger &lt;<a href="mailto:tomas.berger@supplier.example">tomas.berger@supplier.example</a>&gt; wrote:<br></div>
+<blockquote class="gmail_quote" style="margin:0px 0px 0px 0.8ex;border-left:1px solid rgb(204,204,204);padding-left:1ex">
+<div dir="ltr"><p>Hi Nora,</p>
+<p>thanks for confirming. Attached is invoice INV-2291 for both deliveries, EUR 4,800 in total, bank details as usual.</p>
+<p>Best regards,<br>Tomas</p></div>
+<div class="gmail_quote"><div dir="ltr" class="gmail_attr">On Wed, 11 Nov 2026 at 10:30, Nora Lindqvist &lt;<a href="mailto:nora.lindqvist@finance.example">nora.lindqvist@finance.example</a>&gt; wrote:<br></div>
+<blockquote class="gmail_quote" style="margin:0px 0px 0px 0.8ex;border-left:1px solid rgb(204,204,204);padding-left:1ex">
+<div dir="ltr"><p>Hi team,</p>
+<p>Please pay EUR 4,800 today to Berger Components for INV-2291. Both deliveries are confirmed and the invoice is approved.</p>
+<p>Thanks,<br>Nora</p></div>
+</blockquote></div>
+</blockquote></div>
+
+--b1--
