@@ -1,0 +1,17 @@
+name: Close parents
+
+# Copied from langmail/factory, whose sync keeps this file the same in every
+# Langmail software repository and pins the call: change it there. Closes a
+# parent issue as soon as its last sub-issue closes as completed.
+
+on:
+  issues:
+    types: [closed]
+
+permissions: {}
+
+jobs:
+  close-parents:
+    uses: langmail/factory/.github/workflows/close-parents.yml@4ab71b818c07c32b3a744f7f6a143d793bf7c721 # v0.23.0
+    permissions:
+      issues: write

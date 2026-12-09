@@ -44,17 +44,16 @@ cargo fmt --all -- --check
 cargo clippy --workspace -- -D warnings
 ```
 
-If you changed the Node bindings, also regenerate and stage the committed JS/TS artifacts:
+If you changed anything under `crates/` or `packages/`, also rebuild and test the Node package, and commit the regenerated `native.js` and `native.d.ts` if they changed. `index.js` and `index.d.ts` are written by hand: a new public binding goes on their allow-list.
 
 ```bash
-cd packages/langmail && npm run build:debug
-git add index.js index.d.ts
+cd packages/langmail && npm run build:debug && npm test
 ```
 
-If you changed the Python bindings, re-run the Python tests:
+And rebuild the Python extension before its tests (in the venv from Dev setup):
 
 ```bash
-pytest crates/langmail-python/tests/ -v
+(cd crates/langmail-python && maturin develop) && pytest crates/langmail-python/tests/ -v
 ```
 
 ## Commit messages
