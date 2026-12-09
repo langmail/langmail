@@ -1,0 +1,20 @@
+# This routine's parameters as set in claude.ai. claude.ai is
+# authoritative; update this file when you change the routine there.
+# See .agents/skills/scheduled-agent-design/SKILL.md.
+id: trig_0138zbHo8tGWpGJYbhR8EBPJ
+name: "langmail/langmail: Improve agent context"
+prompt: Read WORKFLOW.md, then .agents/skills/improve-context/SKILL.md, and follow them.
+repository: langmail/langmail
+# A public repository: its own repository is the only source, and the
+# routine has no connectors and an environment without production secrets.
+sources: [langmail/langmail]
+environment: env_011CUywMk4cTnnMdaiQdaM31
+model: claude-opus-5-5
+schedule: "CRON_TZ=Europe/Berlin 0 3 * * 4"
+triggers:
+  - schedule
+tools: [Bash, Read, Write, Edit, Glob, Grep, WebFetch, WebSearch, Agent, Skill]
+connectors: []
+# Off in a public repository: anyone can comment on the routine's PRs.
+autofix_on_pr_create: false
+notifications: {push: true, email: false, slack: false}

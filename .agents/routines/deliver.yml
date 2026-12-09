@@ -1,0 +1,22 @@
+# This routine's parameters as set in claude.ai. claude.ai is
+# authoritative; update this file when you change the routine there.
+# See .agents/skills/scheduled-agent-design/SKILL.md.
+id: trig_01U5dnkPqmKsQNg5GQkAkz6s
+name: "langmail/langmail: Deliver next ready issue"
+prompt: Read WORKFLOW.md, then .agents/skills/deliver/SKILL.md, and follow them.
+repository: langmail/langmail
+# A public repository: its own repository is the only source, and the
+# routine has no connectors and an environment without production secrets.
+sources: [langmail/langmail]
+environment: env_011CUywMk4cTnnMdaiQdaM31
+model: claude-opus-5-5
+schedule: "CRON_TZ=Europe/Berlin 50 2-23/6 * * *"
+triggers:
+  - schedule
+  - "github: issues.labeled (label ready-for-agent, webhook trigger 0d074fb3-2026-453c-a6dc-b1c50db38758)"
+  - "github: issues.closed (webhook trigger 84cca79a-2cbb-4f87-bcee-faada63f48f9)"
+tools: [Bash, Read, Write, Edit, Glob, Grep, WebFetch, WebSearch, Agent, Skill]
+connectors: []
+# Off in a public repository: anyone can comment on the routine's PRs.
+autofix_on_pr_create: false
+notifications: {push: true, email: false, slack: false}
