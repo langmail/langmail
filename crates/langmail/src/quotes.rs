@@ -258,6 +258,12 @@ mod tests {
     }
 
     #[test]
+    fn test_outlook_plain_text_rule_dropped() {
+        let body = "Merci.\n\n________________________________\nDe : Max\nEnvoyé : lundi\n\nAncien texte\n";
+        assert_eq!(strip_quotes(body).trim_end(), "Merci.");
+    }
+
+    #[test]
     fn test_trailing_rule_kept_without_quote() {
         let body = "Text\n\n* * *\n";
         assert_eq!(strip_quotes(body), body);

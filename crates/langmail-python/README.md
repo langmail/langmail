@@ -181,9 +181,9 @@ except ParseError as e:
 - **Outlook**: `-----Original Message-----` and `From: ... Sent: ...`
 - **Apple Mail**: `On <date>, at <time>, <name> wrote:`
 - **Forwarded**: `-------- Forwarded Message --------`
-- **German**: `Am <date> schrieb <name>:`
-- **French**: `Le <date>, <name> a ecrit :`
-- **Spanish**: `El <date>, <name> escribio:`
+- **German**: `Am <date> schrieb <name>:`, Outlook's `Von: ... Gesendet: ...` and `-----Ursprüngliche Nachricht-----`
+- **French**: `Le <date>, <name> a écrit :`, Outlook's `De : ... Envoyé : ...` and `-----Message d'origine-----`
+- **Spanish**: `El <date>, <name> escribió:`, Outlook's `De: ... Enviado el: ...` and `-----Mensaje original-----`
 - **Generic**: `> ` prefixed quote lines
 
 ## License
