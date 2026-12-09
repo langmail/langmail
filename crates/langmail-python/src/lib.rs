@@ -176,7 +176,12 @@ impl PreprocessOptions {
     }
 }
 
-pyo3::create_exception!(langmail, ParseError, pyo3::exceptions::PyValueError);
+pyo3::create_exception!(
+    langmail,
+    ParseError,
+    pyo3::exceptions::PyValueError,
+    "Raised when an email or a Gmail API message cannot be parsed."
+);
 
 /// Preprocess a raw email into an LLM-ready structure.
 ///
