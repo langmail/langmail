@@ -65,6 +65,7 @@ Friday works. I'll send the **release notes** tonight.
 - **Hidden text removal** — drops HTML text the reader never sees (`display:none`, `visibility:hidden`, the `hidden` attribute, `opacity:0`, a zero font size, a zero height with `overflow:hidden`, white text on a white or unset background), so hidden prompt injections don't reach the model
 - **Quote stripping** — detects and removes quoted replies from Gmail, Outlook, Apple Mail, forwarded messages, and `>` prefixed lines; supports English, German, French, and Spanish
 - **Signature removal** — strips signatures (preserved separately in the output); detected via `-- ` delimiter and heuristics
+- **Footer removal** — drops trailing sender boilerplate (unsubscribe and preference links, "You are receiving this because…", the sender's postal address and copyright line); runs with signature removal
 - **CTA extraction** — extracts the primary call-to-action from HTML emails via JSON-LD or heuristic link scoring; filters out unsubscribe/privacy/logo links
 - **Thread history** — extracts quoted reply blocks into a structured list (oldest first); available via the thread-history render mode
 - **Whitespace cleanup** — normalizes excessive blank lines and trailing spaces

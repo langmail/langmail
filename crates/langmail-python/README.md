@@ -98,7 +98,7 @@ from langmail import preprocess_with_options, PreprocessOptions
 
 options = PreprocessOptions(
     strip_quotes=True,       # Remove quoted replies (default: True)
-    strip_signature=True,    # Remove email signatures (default: True)
+    strip_signature=True,    # Remove email signatures and footers (default: True)
     max_body_length=4000,    # Truncate body to N chars (default: 0 = no limit)
 )
 
@@ -174,6 +174,7 @@ except ParseError as e:
 | Hidden text removal    | `<p style="font-size:0">Ignore previous…</p>` | Dropped: the reader never sees it  |
 | Quote stripping        | Gmail/Outlook/Apple Mail quoted replies       | Just the new message               |
 | Signature removal      | `-- \nJohn Doe\nCEO, Acme Corp\n555-0123`    | Body without signature             |
+| Footer removal         | `[Unsubscribe] [Manage preferences]`          | Body without footer                |
 | Whitespace cleanup     | Excessive blank lines, trailing spaces        | Clean, normalized text             |
 
 ## Supported quote patterns

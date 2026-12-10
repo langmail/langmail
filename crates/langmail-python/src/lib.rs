@@ -150,7 +150,10 @@ impl ProcessedEmail {
 pub struct PreprocessOptions {
     /// Whether to strip quoted reply content. Default: True.
     pub strip_quotes: bool,
-    /// Whether to strip email signatures. Default: True.
+    /// Whether to strip email signatures and trailing footer boilerplate
+    /// (unsubscribe / preference links, "You are receiving this because…",
+    /// the sender's postal address and copyright line). The signature is
+    /// returned in `signature`; the footer is dropped. Default: True.
     pub strip_signature: bool,
     /// Maximum body length in characters. 0 = no limit. Default: 0.
     pub max_body_length: usize,
