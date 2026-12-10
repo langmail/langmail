@@ -34,6 +34,8 @@ pip install maturin pytest mypy
 cd crates/langmail-python && maturin develop
 ```
 
+To compare langmail with Python's stdlib `email` + `html2text` on the fixtures (token counts per email), run `bench/run.sh` from the venv above; see [bench/README.md](./bench/README.md).
+
 ## Before committing
 
 Run the same checks CI runs:

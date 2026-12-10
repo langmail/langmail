@@ -237,6 +237,58 @@ print(langmail.to_llm_context(email))
 
 > **Full API reference** (all functions, types, and per-language signatures): **[docs.langmail.me/library](https://docs.langmail.me/library)**
 
+## When is the standard library enough?
+
+Python's `email` module (with `policy=policy.default`) plus `html2text` is a different tool for a different job, and for some mail it is all you need. On the emails in [`bench/`](https://github.com/langmail/langmail/tree/main/bench) it decoded every MIME structure, encoded header and charset. langmail earns its place when the mail is long, HTML-heavy or part of a thread.
+
+**The standard library is enough** for simple mail at low volume: a direct plain-text message or a forwarded note. There the two outputs come out close in size.
+
+**It is not enough** when:
+
+- **Reply threads:** every quoted older message stays in the text, and the model has to work out which instruction is current. In this synthetic thread the new message holds a payment that the quote below it still asks for:
+
+  ```text
+  please **HOLD** the payment for INV-2291. The second delivery arrived damaged
+  and Tomas is sending a corrected invoice. Do not pay the current one.
+  [...]
+  >> Please pay EUR 4,800 today to Berger Components for INV-2291. Both
+  deliveries are confirmed and the invoice is approved.
+  ```
+
+  langmail returns only the new message and keeps the older ones, oldest first, as structured thread messages.
+- **HTML newsletters and notifications:** layout tables, tracking links and image markup become Markdown noise.
+- **Invisible text:** preheaders padded with zero-width and other invisible characters reach the model as tokens (540 such characters in one login email in the corpus). langmail removes those characters.
+
+Tokens per email (`o200k_base`), as [`bench/run.sh`](https://github.com/langmail/langmail/tree/main/bench) prints them:
+
+| Fixture | stdlib + html2text | langmail | Change |
+| --- | ---: | ---: | ---: |
+| `bench/corpus/outlook-scope-change.eml` | 280 | 82 | -71% |
+| `bench/corpus/payment-hold-thread.eml` | 283 | 97 | -66% |
+| `bench/corpus/rescheduled-review.eml` | 346 | 95 | -73% |
+| `fixtures/amie-promo.eml` | 248 | 200 | -19% |
+| `fixtures/direct.eml` | 91 | 86 | -5% |
+| `fixtures/eventspace-booking.eml` | 1,800 | 110 | -94% |
+| `fixtures/forwarded.eml` | 160 | 156 | -2% |
+| `fixtures/ghost-newsletter.eml` | 5,197 | 2,062 | -60% |
+| `fixtures/github-pr-comment.eml` | 1,090 | 754 | -31% |
+| `fixtures/google-app-access-expiring.eml` | 188 | 134 | -29% |
+| `fixtures/hidden-text.eml` | 284 | 98 | -65% |
+| `fixtures/linear-login.eml` | 1,155 | 152 | -87% |
+| `fixtures/linkedin.eml` | 1,019 | 92 | -91% |
+| `fixtures/notion-page-invite.eml` | 192 | 86 | -55% |
+| `fixtures/outlook-reply-de.eml` | 109 | 58 | -47% |
+| `fixtures/outlook-reply-en.eml` | 122 | 62 | -49% |
+| `fixtures/outlook-reply-es.eml` | 141 | 70 | -50% |
+| `fixtures/outlook-reply-fr.eml` | 140 | 64 | -54% |
+| `fixtures/tk-message.eml` | 323 | 215 | -33% |
+| `fixtures/zero-width.eml` | 1,365 | 360 | -74% |
+| **Total** | **14,533** | **5,033** | **-65%** |
+
+The numbers are from langmail 0.12.0, which also strips quoted replies under Outlook headers in English, German, French and Spanish (plain text and HTML), text hidden with CSS such as `display:none`, and footer boilerplate like unsubscribe links.
+
+Reproduce it with `bench/run.sh` from a clone ([`bench/README.md`](https://github.com/langmail/langmail/tree/main/bench)).
+
 ## Performance
 
 langmail uses [mail-parser](https://github.com/stalwartlabs/mail-parser) under the hood — a zero-copy Rust MIME parser. The preprocessing pipeline adds minimal overhead on top of the parse step.
