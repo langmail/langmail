@@ -40,7 +40,8 @@
 //! # Entry points
 //!
 //! - [`preprocess`] takes raw email bytes; [`preprocess_with_options`] takes
-//!   [`PreprocessOptions`] as well.
+//!   [`PreprocessOptions`] as well: what to strip, a length limit, and a
+//!   [`LinkMode`] that keeps link targets as `[text](url)`.
 //! - [`adapters::preprocess_gmail`] takes a Gmail API `users.messages.get`
 //!   response (`format: "full"`) as JSON and returns the same
 //!   [`ProcessedEmail`]; [`adapters::preprocess_gmail_with_options`] takes
@@ -138,13 +139,15 @@ pub fn preprocess_with_options(
 
     // Extract body: prefer HTML (richer content), fall back to plain text
     let raw_body = match raw_html.as_deref() {
-        Some(html) => html::html_to_markdown(html),
-        None => message
-            .body_text(0)
-            .map(|t| t.to_string())
-            .unwrap_or_default(),
+        Some(html) => html::html_to_linked_markdown(html, options.links),
+        None => html::LinkedMarkdown::text(
+            message
+                .body_text(0)
+                .map(|t| t.to_string())
+                .unwrap_or_default(),
+        ),
     };
-    let raw_body = clean_invisible_characters(&raw_body);
+    let raw_body = raw_body.map(clean_invisible_characters);
 
     let is_newsletter = newsletter::is_newsletter(message.headers());
 
@@ -187,13 +190,11 @@ pub fn preprocess_parsed(input: ParsedInput, options: &PreprocessOptions) -> Pro
 
     // Body source: prefer HTML→Markdown, then plain text, then empty.
     let raw_body = if let Some(html) = raw_html.as_deref() {
-        html::html_to_markdown(html)
-    } else if let Some(text) = input.text.as_deref() {
-        text.to_string()
+        html::html_to_linked_markdown(html, options.links)
     } else {
-        String::new()
+        html::LinkedMarkdown::text(input.text.unwrap_or_default())
     };
-    let raw_body = clean_invisible_characters(&raw_body);
+    let raw_body = raw_body.map(clean_invisible_characters);
 
     process_post_parse(
         raw_html,
@@ -220,11 +221,14 @@ pub fn preprocess_parsed(input: ParsedInput, options: &PreprocessOptions) -> Pro
 ///
 /// `raw_html` — HTML already passed through [`clean_html`], or `None` if the source
 /// had no HTML part.  Used for CTA detection and thread extraction.
-/// `raw_body` — already invisible-char-cleaned body (HTML→Markdown or text).
+/// `raw_body` — already invisible-char-cleaned body (HTML→Markdown or text),
+/// with the places of its link targets marked. Quotes, footer and signature
+/// are found in the body without targets, so every [`LinkMode`] strips the
+/// same content; the targets go back in before truncation.
 #[allow(clippy::too_many_arguments)]
 fn process_post_parse(
     raw_html: Option<String>,
-    raw_body: String,
+    raw_body: html::LinkedMarkdown,
     subject: Option<String>,
     from: Option<Address>,
     to: Vec<Address>,
@@ -237,6 +241,8 @@ fn process_post_parse(
     options: &PreprocessOptions,
 ) -> ProcessedEmail {
     let primary_cta = raw_html.as_deref().and_then(cta::extract_cta);
+    let linked_body = raw_body;
+    let raw_body = linked_body.markdown();
 
     // Conditionally strip quoted replies
     let body = if options.strip_quotes {
@@ -252,7 +258,10 @@ fn process_post_parse(
         (body, None)
     };
 
-    let mut body = collapse_empty_lines(&trim_whitespace_lines(clean_body.trim()));
+    let mut body = linked_body.with_targets(
+        &collapse_empty_lines(&trim_whitespace_lines(clean_body.trim())),
+        options.max_body_length,
+    );
 
     // Truncate to max_body_length characters (not bytes) on a char boundary
     if options.max_body_length > 0 {
@@ -270,7 +279,7 @@ fn process_post_parse(
     // Extract thread messages from HTML blockquotes (for ThreadHistory render mode)
     let thread_messages = raw_html
         .as_deref()
-        .map(thread::extract_thread_messages)
+        .map(|html| thread::extract_thread_messages(html, options.links))
         .unwrap_or_default();
 
     ProcessedEmail {

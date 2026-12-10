@@ -9,6 +9,7 @@
  * - `preprocess(raw: Buffer)` → `ProcessedEmail` (raw RFC 5322 / `.eml` bytes)
  * - `preprocessString(raw: string)` → `ProcessedEmail`
  * - `preprocessWithOptions(raw: Buffer, options: PreprocessOptions)` → `ProcessedEmail`
+ *   (`{ links: 'Inline' }` keeps link targets as `[text](url)`)
  * - `preprocessGmail(msg, options?)` → `ProcessedEmail` (Gmail API `format: 'full'` message)
  * - `toLlmContext(email)` → `string`, a compact block for an LLM prompt
  * - `toLlmContextWithOptions(email, { renderMode })` → `string`
@@ -61,6 +62,8 @@ export {
   NapiRenderMode,
   /** How `toLlmContextWithOptions` renders the body: `LatestOnly` or `ThreadHistory`. */
   NapiRenderMode as RenderMode,
+  /** How `preprocessWithOptions` and `preprocessGmail` render links: `Drop` (text only) or `Inline` (`[text](url)`). */
+  LinkMode,
 } from './native'
 
 export type {
@@ -80,7 +83,7 @@ export type {
   NapiThreadMessage,
   /** One message of the quoted reply chain (oldest first). */
   NapiThreadMessage as ThreadMessage,
-  /** Options for `preprocessWithOptions` and `preprocessGmail`: what to strip, max body length. */
+  /** Options for `preprocessWithOptions` and `preprocessGmail`: what to strip, max body length, how links render. */
   PreprocessOptions,
   /** The cleaned body plus headers, threading, signature and CTA. */
   ProcessedEmail,

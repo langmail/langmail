@@ -98,6 +98,25 @@ pub struct NapiAddress {
     pub email: String,
 }
 
+/// How links in an HTML body appear in `body` and the thread messages.
+///
+/// Links inside HTML a reader cannot see never appear, in either mode.
+/// Plain-text bodies and `primaryCta` are the same in both.
+#[napi(string_enum)]
+pub enum LinkMode {
+    /// Only the link text, in brackets: `[Security & access]`. Saves tokens,
+    /// since email links are mostly tracking URLs.
+    Drop,
+    /// The link text with its target, as a Markdown link:
+    /// `[Security & access](https://example.com/settings)`. Only `http`,
+    /// `https`, `mailto` and `tel` targets are kept; a link with any other
+    /// target renders as in `Drop`, and one whose text is its target shows
+    /// the URL once. Spaces, parentheses, angle brackets, backslashes and invisible
+    /// characters in a target are percent-encoded. The same quotes, signature and footer are
+    /// stripped as in `Drop`.
+    Inline,
+}
+
 /// Options for customizing preprocessing behavior.
 #[napi(object)]
 pub struct PreprocessOptions {
@@ -110,8 +129,27 @@ pub struct PreprocessOptions {
     /// returned in `signature`; the footer is dropped. Default: true.
     pub strip_signature: Option<bool>,
 
-    /// Maximum body length in characters. 0 = no limit. Default: 0.
+    /// Maximum body length in characters, link targets included; a target
+    /// that would not fit whole is left out. 0 = no limit. Default: 0.
     pub max_body_length: Option<u32>,
+
+    /// How links in an HTML body appear: their text only, or their text with
+    /// the target. Default: "Drop".
+    pub links: Option<LinkMode>,
+}
+
+impl From<PreprocessOptions> for langmail::PreprocessOptions {
+    fn from(options: PreprocessOptions) -> Self {
+        Self {
+            strip_quotes: options.strip_quotes.unwrap_or(true),
+            strip_signature: options.strip_signature.unwrap_or(true),
+            max_body_length: options.max_body_length.unwrap_or(0) as usize,
+            links: match options.links {
+                Some(LinkMode::Inline) => langmail::LinkMode::Inline,
+                Some(LinkMode::Drop) | None => langmail::LinkMode::Drop,
+            },
+        }
+    }
 }
 
 /// Pre-parsed email input — lets callers feed already-decoded content into
@@ -166,11 +204,7 @@ pub fn preprocess(raw: Buffer) -> Result<ProcessedEmail> {
 /// @returns Preprocessed email output
 #[napi]
 pub fn preprocess_with_options(raw: Buffer, options: PreprocessOptions) -> Result<ProcessedEmail> {
-    let core_options = langmail::PreprocessOptions {
-        strip_quotes: options.strip_quotes.unwrap_or(true),
-        strip_signature: options.strip_signature.unwrap_or(true),
-        max_body_length: options.max_body_length.unwrap_or(0) as usize,
-    };
+    let core_options = langmail::PreprocessOptions::from(options);
 
     let result = langmail::preprocess_with_options(&raw, &core_options)
         .map_err(|e| Error::new(Status::GenericFailure, format!("{}", e)))?;
@@ -208,11 +242,7 @@ pub fn preprocess_parsed(
     options: Option<PreprocessOptions>,
 ) -> ProcessedEmail {
     let core_options = options
-        .map(|o| langmail::PreprocessOptions {
-            strip_quotes: o.strip_quotes.unwrap_or(true),
-            strip_signature: o.strip_signature.unwrap_or(true),
-            max_body_length: o.max_body_length.unwrap_or(0) as usize,
-        })
+        .map(langmail::PreprocessOptions::from)
         .unwrap_or_default();
 
     let core_input = langmail::ParsedInput {
@@ -273,11 +303,7 @@ pub fn preprocess_gmail(
     options: Option<PreprocessOptions>,
 ) -> Result<ProcessedEmail> {
     let core_options = options
-        .map(|o| langmail::PreprocessOptions {
-            strip_quotes: o.strip_quotes.unwrap_or(true),
-            strip_signature: o.strip_signature.unwrap_or(true),
-            max_body_length: o.max_body_length.unwrap_or(0) as usize,
-        })
+        .map(langmail::PreprocessOptions::from)
         .unwrap_or_default();
 
     let result = langmail::adapters::preprocess_gmail_with_options(&msg_json, &core_options)

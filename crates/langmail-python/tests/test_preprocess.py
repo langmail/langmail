@@ -102,6 +102,26 @@ class TestPreprocessWithOptions:
         assert a.body == b.body
         assert a.signature == b.signature
 
+    LINK_EMAIL = (
+        b"From: alice@example.com\r\n"
+        b"Subject: Settings\r\n"
+        b"Content-Type: text/html; charset=utf-8\r\n"
+        b"\r\n"
+        b'<p>Open <a href="https://example.com/settings">Security &amp; access</a>.</p>'
+    )
+
+    def test_links_dropped_by_default(self):
+        opts = langmail.PreprocessOptions()
+        assert opts.links == langmail.LinkMode.Drop
+        result = langmail.preprocess_with_options(self.LINK_EMAIL, opts)
+        assert result.body == "Open [Security & access]."
+
+    def test_links_inline(self):
+        opts = langmail.PreprocessOptions(links=langmail.LinkMode.Inline)
+        assert "links=LinkMode.Inline" in repr(opts)
+        result = langmail.preprocess_with_options(self.LINK_EMAIL, opts)
+        assert result.body == "Open [Security & access](https://example.com/settings)."
+
 
 class TestToLlmContext:
     def test_format(self):

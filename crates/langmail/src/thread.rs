@@ -2,9 +2,10 @@ use once_cell::sync::Lazy;
 use regex::Regex;
 use scraper::{Html, Node, Selector};
 
-use crate::html::html_to_markdown;
+use crate::html::html_to_linked_markdown;
 use crate::signature;
 use crate::types::ThreadMessage;
+use crate::LinkMode;
 use crate::{collapse_empty_lines, trim_whitespace_lines};
 
 /// Patterns matching quote attribution lines, capturing timestamp and sender.
@@ -160,7 +161,7 @@ fn write_node_html(
 ///
 /// Walks the `<blockquote>` nesting, extracting each quoted message's
 /// content and attribution. Returns messages in chronological order (oldest first).
-pub fn extract_thread_messages(html: &str) -> Vec<ThreadMessage> {
+pub fn extract_thread_messages(html: &str, links: LinkMode) -> Vec<ThreadMessage> {
     let document = Html::parse_document(html);
 
     let mut messages: Vec<ThreadMessage> = Vec::new();
@@ -180,10 +181,10 @@ pub fn extract_thread_messages(html: &str) -> Vec<ThreadMessage> {
             continue;
         }
 
-        let md = html_to_markdown(&direct_html);
-        let (body, _sig) = signature::extract_signature(&md);
+        let linked = html_to_linked_markdown(&direct_html, links);
+        let (body, _sig) = signature::extract_signature(&linked.markdown());
         let body = collapse_empty_lines(&trim_whitespace_lines(body.trim()));
-        let body = body.trim().to_string();
+        let body = linked.with_targets(body.trim(), 0);
 
         if body.is_empty() {
             continue;

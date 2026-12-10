@@ -576,6 +576,7 @@ if (!nativeBinding) {
 }
 
 module.exports = nativeBinding
+module.exports.LinkMode = nativeBinding.LinkMode
 module.exports.NapiRenderMode = nativeBinding.NapiRenderMode
 module.exports.preprocess = nativeBinding.preprocess
 module.exports.preprocessGmail = nativeBinding.preprocessGmail
