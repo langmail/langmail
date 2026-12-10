@@ -188,8 +188,8 @@ impl ProcessedEmail {
 /// feed langmail's cleaning pipeline without re-parsing MIME.
 ///
 /// `html` and `text` are the raw, already-decoded bodies; langmail will still
-/// strip invisible characters, convert HTML→Markdown, and run the usual
-/// quote/signature/thread extraction on top.
+/// strip invisible characters and hidden HTML text, convert HTML→Markdown,
+/// and run the usual quote/signature/thread extraction on top.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ParsedInput {
@@ -234,7 +234,11 @@ pub struct PreprocessOptions {
     #[serde(default = "default_true")]
     pub strip_quotes: bool,
 
-    /// Whether to strip email signatures. Default: true.
+    /// Whether to strip email signatures and trailing footer boilerplate
+    /// (unsubscribe / preference links, "You are receiving this because…",
+    /// the sender's postal address and copyright line). The signature is
+    /// returned in [`ProcessedEmail::signature`]; the footer is dropped.
+    /// Default: true.
     #[serde(default = "default_true")]
     pub strip_signature: bool,
 

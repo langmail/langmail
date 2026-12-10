@@ -104,7 +104,10 @@ pub struct PreprocessOptions {
     /// Whether to strip quoted reply content. Default: true.
     pub strip_quotes: Option<bool>,
 
-    /// Whether to strip email signatures. Default: true.
+    /// Whether to strip email signatures and trailing footer boilerplate
+    /// (unsubscribe / preference links, "You are receiving this because…",
+    /// the sender's postal address and copyright line). The signature is
+    /// returned in `signature`; the footer is dropped. Default: true.
     pub strip_signature: Option<bool>,
 
     /// Maximum body length in characters. 0 = no limit. Default: 0.
@@ -143,7 +146,8 @@ pub struct NapiParsedInput {
 /// Preprocess a raw email into an LLM-ready structure.
 ///
 /// Accepts raw email bytes (RFC 5322 / EML format) and returns a structured
-/// object with clean body text and metadata.
+/// object with clean body text and metadata. HTML text the reader cannot see
+/// (`display:none`, `font-size:0`, white on white, …) is dropped.
 ///
 /// @param raw - Raw email as a Buffer or Uint8Array
 /// @returns Preprocessed email output

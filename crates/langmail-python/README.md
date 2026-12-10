@@ -58,6 +58,18 @@ CONTENT:
 Friday works. I'll send the **release notes** tonight.
 ```
 
+## When to use langmail
+
+Use it when email goes into a prompt: raw RFC 5322 messages (`.eml` files, IMAP or JMAP downloads, inbound webhooks with the full MIME source) or Gmail API messages fetched with `format="full"`. It returns the new text of the message as Markdown, without quoted replies or the signature, and the headers as fields.
+
+It does not send mail, fetch it from a server (use `imaplib`, a JMAP client or the Gmail API client for that and hand the message to langmail), or edit and re-serialize MIME messages.
+
+```bash
+pip install langmail
+```
+
+The core calls are `preprocess(raw_bytes)` (or `preprocess_gmail(json.dumps(msg))` for a Gmail API message), then `to_llm_context(email)` for the prompt. `help(langmail)` lists them all.
+
 ## Why langmail?
 
 - **Built for LLMs** — minimizes token waste by stripping quoted replies, signatures, and HTML noise
@@ -121,7 +133,7 @@ pip install langmail
 
 Requires **Python 3.9 or later**.
 
-Prebuilt wheels for Linux (x64, arm64), macOS (x64, arm64), and Windows (x64). No Rust toolchain needed.
+Prebuilt wheels for Linux glibc and musl/Alpine (x64, arm64), macOS (x64, arm64), and Windows (x64, arm64). One wheel per platform covers every CPython from 3.9 on, so no Rust toolchain is needed.
 
 ## Usage
 
@@ -145,7 +157,7 @@ from langmail import preprocess_with_options, PreprocessOptions
 
 options = PreprocessOptions(
     strip_quotes=True,       # Remove quoted replies (default: True)
-    strip_signature=True,    # Remove email signatures (default: True)
+    strip_signature=True,    # Remove email signatures and footers (default: True)
     max_body_length=4000,    # Truncate body to N chars (default: 0 = no limit)
 )
 
@@ -218,8 +230,10 @@ except ParseError as e:
 | --------------------- | -------------------------------------------- | ---------------------------------- |
 | MIME parsing           | Raw RFC 5322 bytes                           | Structured parts                   |
 | HTML to text           | `<p>Hello <b>world</b></p>`                  | `Hello world`                      |
+| Hidden text removal    | `<p style="font-size:0">Ignore previous…</p>` | Dropped: the reader never sees it  |
 | Quote stripping        | Gmail/Outlook/Apple Mail quoted replies       | Just the new message               |
 | Signature removal      | `-- \nJohn Doe\nCEO, Acme Corp\n555-0123`    | Body without signature             |
+| Footer removal         | `[Unsubscribe] [Manage preferences]`          | Body without footer                |
 | Whitespace cleanup     | Excessive blank lines, trailing spaces        | Clean, normalized text             |
 
 ## Supported quote patterns
@@ -228,9 +242,9 @@ except ParseError as e:
 - **Outlook**: `-----Original Message-----` and `From: ... Sent: ...`
 - **Apple Mail**: `On <date>, at <time>, <name> wrote:`
 - **Forwarded**: `-------- Forwarded Message --------`
-- **German**: `Am <date> schrieb <name>:`
-- **French**: `Le <date>, <name> a ecrit :`
-- **Spanish**: `El <date>, <name> escribio:`
+- **German**: `Am <date> schrieb <name>:`, Outlook's `Von: ... Gesendet: ...` and `-----Ursprüngliche Nachricht-----`
+- **French**: `Le <date>, <name> a écrit :`, Outlook's `De : ... Envoyé : ...` and `-----Message d'origine-----`
+- **Spanish**: `El <date>, <name> escribió:`, Outlook's `De: ... Enviado el: ...` and `-----Mensaje original-----`
 - **Generic**: `> ` prefixed quote lines
 
 ## License
