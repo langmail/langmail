@@ -47,6 +47,31 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - run: cargo test --workspace
 
+  # Builds the langmail library on the rust-version its manifest declares, so
+  # the minimum Rust version crates.io shows stays true. The bindings ship
+  # built binaries and stay on stable.
+  msrv:
+    name: MSRV
+    runs-on: ubuntu-latest
+    needs: guard
+    steps:
+      - uses: actions/checkout@v6
+      - name: Read rust-version
+        id: msrv
+        run: |
+          version=$(cargo metadata --no-deps --format-version 1 \
+            | jq -er '.packages[] | select(.name == "langmail") | .rust_version')
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ steps.msrv.outputs.version }}
+      - uses: Swatinem/rust-cache@v2
+      # No Cargo.lock is committed: resolve the dependencies a user on this
+      # toolchain gets, skipping releases that need a newer Rust.
+      - run: cargo check -p langmail
+        env:
+          CARGO_RESOLVER_INCOMPATIBLE_RUST_VERSIONS: fallback
+
   test-node:
     name: Node.js Tests (${{ matrix.os }})
     needs: test-rust
