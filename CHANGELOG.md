@@ -1,6 +1,17 @@
 # Changelog
 
 All notable changes to this project will be automatically documented in this file.
+## [0.12.0] - 2026-12-10
+
+### Bug Fixes
+
+- Drop HTML text the reader cannot see (#89)([36e85f3](https://github.com/langmail/langmail/commit/36e85f36b424254a4e9fa67f921e688583ee417f))
+- **ci**: Release and check the generated binding loader (#91)([1437466](https://github.com/langmail/langmail/commit/143746632ae86b3ff699573f7c150cbe01dbf887))
+- **node**: Ship the README in the npm package (#92)([fa96b32](https://github.com/langmail/langmail/commit/fa96b32c86d281b31b6e048acf6d71dccd1ea6bb))
+
+### Features
+
+- Ship usage docs and type stubs for AI coding agents (#87)([fc69303](https://github.com/langmail/langmail/commit/fc6930346c9cc4e0fb16647074d4c2b6de7bfc2d))
 ## [0.11.4] - 2026-12-10
 
 ### Bug Fixes
