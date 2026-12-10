@@ -22,7 +22,9 @@ Commit messages determine whether a release happens and what version bump to app
 | `fix:` | patch | `fix: handle empty subject header` |
 | `perf:` | patch | `perf: reduce HTML parsing allocations` |
 | `refactor:` | patch | `refactor: simplify quote detection` |
-| `BREAKING CHANGE` or `!:` | major | `feat!: redesign ProcessedEmail output` |
+| `!` after the type | major | `feat!: redesign ProcessedEmail output` |
+
+The release workflow reads only commit subjects: a `BREAKING CHANGE:` footer without the `!` releases no major version.
 
 Other types (`chore:`, `docs:`, `test:`, `ci:`, `build:`) do **not** trigger a release.
 
