@@ -7,6 +7,7 @@ static DE_EML: &[u8] = include_bytes!("../../../fixtures/outlook-reply-de.eml");
 static FR_EML: &[u8] = include_bytes!("../../../fixtures/outlook-reply-fr.eml");
 static ES_EML: &[u8] = include_bytes!("../../../fixtures/outlook-reply-es.eml");
 static EN_EML: &[u8] = include_bytes!("../../../fixtures/outlook-reply-en.eml");
+static MAC_EN_EML: &[u8] = include_bytes!("../../../fixtures/outlook-mac-reply-en.eml");
 
 fn assert_reply_only(body: &str, new_text: &str, quoted_text: &str) {
     assert!(body.contains(new_text), "new text missing, body:\n{body}");
@@ -72,6 +73,16 @@ fn test_spanish_outlook_desktop_html() {
 #[test]
 fn test_english_outlook_desktop_html() {
     let out = preprocess(EN_EML).unwrap();
+    assert_reply_only(
+        &out.body,
+        "Please ship the delivery to Leeds, not to London.",
+        "Hi Jane",
+    );
+}
+
+#[test]
+fn test_english_outlook_for_mac_html_date_header() {
+    let out = preprocess(MAC_EN_EML).unwrap();
     assert_reply_only(
         &out.body,
         "Please ship the delivery to Leeds, not to London.",

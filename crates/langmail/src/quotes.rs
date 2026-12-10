@@ -8,6 +8,8 @@ use regex::Regex;
 /// - Outlook: "-----Original Message-----" or a "From: ... Sent: ..." header
 ///   block, in English, German, French and Spanish, as plain text or as the
 ///   Markdown that `html_to_markdown` makes of Outlook's HTML reply header
+///   (the "From: ... Date: ..." block of New Outlook and Outlook for Mac is
+///   in [`DATE_REPLY_HEADERS`])
 /// - Apple Mail: "On <date>, at <time>, <name> wrote:"
 /// - Generic: "> " prefixed lines
 /// - Various localized patterns (German, French, Spanish)
@@ -52,6 +54,60 @@ static QUOTE_HEADERS: Lazy<Vec<Regex>> = Lazy::new(|| {
     .collect()
 });
 
+/// The reply header of New Outlook and Outlook for Mac: a "from" line directly
+/// followed by a "date" line ("Von:"/"Datum:", "De :"/"Date :", "De:"/"Fecha:"),
+/// as plain text or in bold from HTML. Gmail and Apple Mail write the same
+/// pair below their forward separator, so a match counts only when the nearest
+/// non-blank line above it is not one ([`FORWARD_SEPARATOR`]).
+static DATE_REPLY_HEADERS: Lazy<Vec<Regex>> = Lazy::new(|| {
+    [
+        concat!(
+            r"(?m)^[ \t]*(?:From|Von|De)[ \t\u{A0}\u{202F}]*:[ \t\u{A0}\u{202F}]+.+\n",
+            r"[ \t]*(?:Date|Datum|Fecha)[ \t\u{A0}\u{202F}]*:\s+",
+        ),
+        concat!(
+            r"(?m)^[ \t]*\*\*(?:From|Von|De)[ \t\u{A0}\u{202F}]*:\*\*[ \t\u{A0}\u{202F}]+.+\n(?:[ \t\r]*\n)?",
+            r"[ \t]*\*\*(?:Date|Datum|Fecha)[ \t\u{A0}\u{202F}]*:\*\*\s+",
+        ),
+    ]
+    .iter()
+    .filter_map(|pattern| Regex::new(pattern).ok())
+    .collect()
+});
+
+/// A line that introduces a forwarded message, in English, German, French and
+/// Spanish (Gmail's "---------- Forwarded message ---------", Apple Mail's
+/// "Begin forwarded message:").
+static FORWARD_SEPARATOR: Lazy<Regex> = Lazy::new(|| {
+    Regex::new(concat!(
+        r"(?i)forwarded message|weitergeleitete Nachricht|weitergeleiteten Nachricht|message transféré|",
+        r"message réexpédié|mensaje reenviado",
+    ))
+    .expect("valid regex")
+});
+
+/// Where the first "From:"/"Date:" reply header starts, skipping the ones a
+/// forward separator introduces.
+fn first_date_reply_header(body: &str) -> Option<usize> {
+    DATE_REPLY_HEADERS
+        .iter()
+        .filter_map(|pattern| {
+            pattern
+                .find_iter(body)
+                .map(|m| m.start())
+                .find(|&start| !follows_forward_separator(&body[..start]))
+        })
+        .min()
+}
+
+fn follows_forward_separator(before: &str) -> bool {
+    before
+        .lines()
+        .rev()
+        .find(|line| !line.trim().is_empty())
+        .is_some_and(|line| FORWARD_SEPARATOR.is_match(line))
+}
+
 /// Strip quoted reply content from an email body.
 ///
 /// Returns just the new/original content from the most recent message,
@@ -65,6 +121,9 @@ pub fn strip_quotes(body: &str) -> String {
                 earliest_quote_start = m.start();
             }
         }
+    }
+    if let Some(start) = first_date_reply_header(body) {
+        earliest_quote_start = earliest_quote_start.min(start);
     }
 
     if earliest_quote_start == body.len() {
@@ -266,6 +325,62 @@ mod tests {
     #[test]
     fn test_trailing_rule_kept_without_quote() {
         let body = "Text\n\n* * *\n";
+        assert_eq!(strip_quotes(body), body);
+    }
+
+    #[test]
+    fn test_date_reply_header_all_languages() {
+        for (from, date) in [
+            ("From:", "Date:"),
+            ("Von:", "Datum:"),
+            ("De :", "Date :"),
+            ("De\u{A0}:", "Date\u{A0}:"),
+            ("De\u{202F}:", "Date\u{202F}:"),
+            ("De:", "Fecha:"),
+        ] {
+            assert_stripped(
+                &format!("Please ship it to Leeds.\n\n{from} John Sample <john@example.com>\r\n{date} Monday, December 2, 2026 at 10:15\r\nTo: Jane\r\nSubject: Delivery\r\n\r\nPlease ship it to London.\n"),
+                "Please ship it to Leeds.",
+                "London",
+            );
+            let from = from.trim_end_matches(':').trim_end();
+            let date = date.trim_end_matches(':').trim_end();
+            for gap in ["\n", "\n\n"] {
+                let body = format!("Please ship it to Leeds.\n\n* * *\n\n**{from}:** John Sample \\<john@example.com>{gap}**{date}:** Monday\n\nPlease ship it to London.\n");
+                assert_stripped(&body, "Please ship it to Leeds.", "London");
+                assert!(!strip_quotes(&body).contains("* * *"));
+            }
+        }
+    }
+
+    #[test]
+    fn test_date_header_below_forward_separator_kept() {
+        for separator in [
+            "---------- Forwarded message ---------",
+            "Begin forwarded message:",
+            "---------- Weitergeleitete Nachricht ---------",
+            "Anfang der weitergeleiteten Nachricht:",
+            "---------- Message transféré ---------",
+            "Début du message réexpédié :",
+            "---------- Mensaje reenviado ---------",
+        ] {
+            for (from, date) in [("From:", "Date:"), ("**From:**", "**Date:**")] {
+                let body = format!("FYI.\n\n{separator}\n\n{from} John Sample <john@example.com>\n{date} Mon, Dec 2, 2026\nSubject: Delivery\n\nForwarded text\n");
+                assert_eq!(strip_quotes(&body), body);
+            }
+        }
+    }
+
+    #[test]
+    fn test_reply_below_forward_still_stripped() {
+        // A forward is kept, but a reply header further down still cuts.
+        let body = "FYI.\n\n---------- Forwarded message ---------\nFrom: John <john@example.com>\nDate: Mon\n\nForwarded text\n\nFrom: Jane <jane@example.com>\nDate: Sun\n\nOlder reply\n";
+        assert_stripped(body, "Forwarded text", "Older reply");
+    }
+
+    #[test]
+    fn test_from_without_date_kept() {
+        let body = "From: Leeds to London\nis a long way.\n\nDate: tomorrow\n";
         assert_eq!(strip_quotes(body), body);
     }
 
