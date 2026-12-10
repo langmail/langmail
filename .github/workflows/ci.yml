@@ -100,7 +100,7 @@ jobs:
           else
             echo "${{ github.workspace }}/.venv/bin" >> "$GITHUB_PATH"
           fi
-      - run: pip install maturin pytest
+      - run: pip install maturin pytest mypy
       - name: Build and install
         working-directory: crates/langmail-python
         run: maturin develop

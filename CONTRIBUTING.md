@@ -52,7 +52,7 @@ If you changed anything under `crates/` or `packages/`, also rebuild and test th
 cd packages/langmail && npm run build:debug && npm test
 ```
 
-And rebuild the Python extension before its tests (in the venv from Dev setup). `crates/langmail-python/langmail.pyi` is written by hand too: a change to a Python binding updates it, and `tests/test_stub.py` checks it with `mypy.stubtest`.
+And rebuild the Python extension before its tests (in the venv from Dev setup). `crates/langmail-python/langmail.pyi` is written by hand too: a change to a Python binding updates it, `tests/test_stub.py` checks its names and signatures with `mypy.stubtest`, and `tests/test_stub_types.py` checks its field types against what the fixtures return.
 
 ```bash
 (cd crates/langmail-python && maturin develop) && pytest crates/langmail-python/tests/ -v

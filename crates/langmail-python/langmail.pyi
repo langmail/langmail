@@ -2,7 +2,8 @@
 # the Rust `///` docs in `src/lib.rs`, so editors show them on hover.
 # `tests/test_stubs.py` fails when a name, signature, default or docstring
 # here differs from the built module; `tests/test_stub.py` runs
-# `mypy.stubtest` against it.
+# `mypy.stubtest` against it, and `tests/test_stub_types.py` checks each
+# field's type against the values the fixtures give.
 
 """Turns raw email into clean Markdown for LLMs.
 
