@@ -42,7 +42,7 @@
 		"url": "git+https://github.com/langmail/langmail.git"
 	},
 	"engines": {
-		"node": ">= 18"
+		"node": ">= 22"
 	},
 	"scripts": {
 		"build": "napi build --platform --release --js native.js --dts native.d.ts --manifest-path ../../crates/langmail-node/Cargo.toml --output-dir .",

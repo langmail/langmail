@@ -10,7 +10,7 @@ ALLOWLIST = Path(__file__).with_name("stubtest_allowlist.txt")
 
 
 def test_stub_matches_module():
-    # CI installs mypy once https://github.com/langmail/langmail/issues/80 lands.
+    # CI's test-python job installs mypy; the wheel jobs skip this test.
     pytest.importorskip("mypy.stubtest")
     result = subprocess.run(
         [sys.executable, "-m", "mypy.stubtest", "langmail", "--allowlist", str(ALLOWLIST)],
