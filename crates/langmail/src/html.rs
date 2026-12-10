@@ -51,12 +51,11 @@ impl LinkedMarkdown {
     }
 
     /// Puts the link targets back into `cleaned`, which the cleaning steps
-    /// made of [`LinkedMarkdown::markdown`] by keeping a run of its lines and
-    /// deleting whitespace. Each character of `cleaned` is matched to its
-    /// first occurrence in what is left of the Markdown, so a step that
-    /// deleted text in the middle would misplace targets. A link whose `]`
-    /// was deleted loses its target. If `cleaned` is not such a deletion,
-    /// `cleaned` comes back without targets.
+    /// made of [`LinkedMarkdown::markdown`] by keeping one run of whole lines
+    /// and changing only whitespace inside it. The run is found by its
+    /// non-whitespace characters, and each kept `]` gets the target of the
+    /// link at that position. If no run of whole lines matches, or more than
+    /// one does, `cleaned` comes back without targets.
     ///
     /// With `max_chars` above 0, the result stops at that many characters,
     /// and a target that would not fit whole is left out, so no link points
@@ -65,6 +64,54 @@ impl LinkedMarkdown {
         if self.targets.is_empty() {
             return cleaned.to_string();
         }
+        // The non-whitespace characters of the Markdown, for each one the
+        // target that follows it, if any, and whether it starts or ends a line.
+        let mut source: Vec<char> = Vec::with_capacity(self.marked.len());
+        let mut after: Vec<Option<usize>> = Vec::with_capacity(self.marked.len());
+        let mut starts_line: Vec<bool> = Vec::with_capacity(self.marked.len());
+        let mut ends_line: Vec<bool> = Vec::with_capacity(self.marked.len());
+        let mut next_target = 0usize;
+        let mut at_line_start = true;
+        for c in self.marked.chars() {
+            if c == LINK_MARK {
+                if let Some(slot) = after.last_mut() {
+                    *slot = Some(next_target);
+                }
+                next_target += 1;
+            } else if c == '\n' {
+                if let Some(end) = ends_line.last_mut() {
+                    *end = true;
+                }
+                at_line_start = true;
+            } else if !c.is_whitespace() {
+                source.push(c);
+                after.push(None);
+                starts_line.push(at_line_start);
+                ends_line.push(false);
+                at_line_start = false;
+            }
+        }
+        if let Some(end) = ends_line.last_mut() {
+            *end = true;
+        }
+        if next_target != self.targets.len() {
+            return cleaned.to_string();
+        }
+        let kept: Vec<char> = cleaned.chars().filter(|c| !c.is_whitespace()).collect();
+        if kept.is_empty() || kept.len() > source.len() {
+            return cleaned.to_string();
+        }
+        // Every cleaning step keeps whole lines, so the run starts and ends
+        // on a line boundary. Exactly one such run must match.
+        let mut runs = (0..=source.len() - kept.len()).filter(|&start| {
+            starts_line[start]
+                && ends_line[start + kept.len() - 1]
+                && source[start..start + kept.len()] == kept[..]
+        });
+        let (Some(first), None) = (runs.next(), runs.next()) else {
+            return cleaned.to_string();
+        };
+
         let budget = if max_chars == 0 {
             usize::MAX
         } else {
@@ -74,34 +121,31 @@ impl LinkedMarkdown {
         let mut out = String::with_capacity(
             cleaned.len() + self.targets.iter().map(|t| t.len() + 2).sum::<usize>(),
         );
-        let mut rest = cleaned.chars().peekable();
-        let mut targets = self.targets.iter();
-        let mut kept_last = false;
-        for c in self.marked.chars() {
-            if c == LINK_MARK {
-                let Some(target) = targets.next() else {
-                    return cleaned.to_string();
-                };
+        let mut index = first;
+        for c in cleaned.chars() {
+            if used >= budget {
+                break;
+            }
+            out.push(c);
+            used += 1;
+            if c.is_whitespace() {
+                continue;
+            }
+            let target = after
+                .get(index)
+                .copied()
+                .flatten()
+                .and_then(|t| self.targets.get(t));
+            index += 1;
+            if let Some(target) = target {
                 let len = target.chars().count() + 2;
-                if kept_last && used.saturating_add(len) <= budget {
+                if used.saturating_add(len) <= budget {
                     out.push('(');
                     out.push_str(target);
                     out.push(')');
                     used += len;
                 }
-            } else if rest.peek() == Some(&c) {
-                rest.next();
-                if used < budget {
-                    out.push(c);
-                    used += 1;
-                }
-                kept_last = true;
-            } else {
-                kept_last = false;
             }
-        }
-        if rest.next().is_some() {
-            return cleaned.to_string();
         }
         out
     }
@@ -210,11 +254,26 @@ fn link_target(href: &str) -> Option<String> {
         .filter(|c| !matches!(c, '\t' | '\n' | '\r'))
         .collect();
     let href = href.trim_matches(|c: char| c <= ' ');
-    let (scheme, _) = href.split_once(':')?;
-    KEPT_SCHEMES
-        .iter()
-        .any(|kept| scheme.eq_ignore_ascii_case(kept))
-        .then(|| href.to_string())
+    let (scheme, rest) = href.split_once(':')?;
+    (!rest.trim_start_matches('/').is_empty()
+        && KEPT_SCHEMES
+            .iter()
+            .any(|kept| scheme.eq_ignore_ascii_case(kept)))
+    .then(|| href.to_string())
+}
+
+/// Unicode format characters that render as nothing or reorder text: soft
+/// hyphen, zero-width and bidi controls, word joiners, the BOM, interlinear
+/// annotation marks and tag characters.
+fn is_invisible_format(c: char) -> bool {
+    matches!(c,
+        '\u{00AD}' | '\u{034F}' | '\u{061C}' | '\u{180E}'
+        | '\u{200B}'..='\u{200F}'
+        | '\u{202A}'..='\u{202E}'
+        | '\u{2060}'..='\u{206F}'
+        | '\u{FEFF}'
+        | '\u{FFF9}'..='\u{FFFB}'
+        | '\u{E0000}'..='\u{E007F}')
 }
 
 /// Whether the link text already says the target, as in
@@ -232,12 +291,17 @@ fn is_link_text(text: &str, target: &str) -> bool {
 }
 
 /// Percent-encodes what would end a Markdown link target early or break it
-/// across lines: whitespace, control characters, parentheses, angle
-/// brackets and backslashes (which would escape the closing parenthesis).
+/// across lines (whitespace, control characters, parentheses, angle brackets,
+/// and backslashes, which would escape the closing parenthesis) and what
+/// would hide part of it from a reader (zero-width, bidi and tag characters).
 fn encode_target(target: &str) -> String {
     let mut out = String::with_capacity(target.len());
     for c in target.chars() {
-        if c.is_whitespace() || c.is_control() || matches!(c, '(' | ')' | '<' | '>' | '\\') {
+        if c.is_whitespace()
+            || c.is_control()
+            || is_invisible_format(c)
+            || matches!(c, '(' | ')' | '<' | '>' | '\\')
+        {
             let mut buf = [0u8; 4];
             for byte in c.encode_utf8(&mut buf).bytes() {
                 out.push_str(&format!("%{byte:02X}"));

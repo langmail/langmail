@@ -115,8 +115,8 @@ class LinkMode:
     `[Security & access](https://example.com/settings)`. Only `http`,
     `https`, `mailto` and `tel` targets are kept; a link with any other
     target renders as in `Drop`, and one whose text is its target shows
-    the URL once. Spaces, parentheses, angle brackets and backslashes in a
-    target are percent-encoded. The same quotes, signature and footer are
+    the URL once. Spaces, parentheses, angle brackets, backslashes and invisible
+    characters in a target are percent-encoded. The same quotes, signature and footer are
     stripped as in `Drop`.
     """
     __hash__: ClassVar[None]  # type: ignore[assignment]

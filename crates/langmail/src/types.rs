@@ -243,8 +243,9 @@ pub enum LinkMode {
     /// `https`, `mailto` and `tel` targets are kept; a link with any other
     /// target renders as in [`LinkMode::Drop`], and one whose text is its
     /// target shows the URL once: `[https://example.com]`.
-    /// Spaces, parentheses, angle brackets and backslashes in a target are
-    /// percent-encoded. The same quotes, signature and footer are stripped
+    /// Spaces, parentheses, angle brackets, backslashes and invisible
+    /// characters in a target are percent-encoded. The same quotes, signature
+    /// and footer are stripped
     /// as in [`LinkMode::Drop`].
     Inline,
 }

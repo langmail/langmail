@@ -79,8 +79,10 @@ fn inline_renders_url_text_once() {
         r#"<a href="https://example.com/">https://example.com</a> "#,
         r#"<a href="mailto:ana@example.com">ana@example.com</a></p>"#,
     ));
-    assert!(!output.body.contains("]("), "{}", output.body);
-    assert!(output.body.contains("example.com/a"), "{}", output.body);
+    assert_eq!(
+        output.body,
+        r"[https://example.com/a\_b] [https://example.com] [ana@example.com]"
+    );
 }
 
 #[test]
@@ -98,11 +100,12 @@ fn inline_keeps_only_safe_schemes() {
         r#"<p><a href="HTTP://example.com/a">a</a> <a href="mailto:ana@example.com">b</a> "#,
         r#"<a href="tel:+15550100">c</a> <a href="javascript:alert(1)">d</a> "#,
         r#"<a href="java&#9;script:alert(1)">e</a> <a href="data:text/html,x">f</a> "#,
-        r#"<a href="/relative">g</a> <a href="ftp://example.com">h</a> <a>i</a></p>"#,
+        r#"<a href="/relative">g</a> <a href="ftp://example.com">h</a> <a>i</a> "#,
+        r#"<a href="https:">j</a> <a href="mailto:">k</a></p>"#,
     ));
     assert_eq!(
         output.body,
-        "[a](HTTP://example.com/a) [b](mailto:ana@example.com) [c](tel:+15550100) [d] [e] [f] [g] [h] [i]"
+        "[a](HTTP://example.com/a) [b](mailto:ana@example.com) [c](tel:+15550100) [d] [e] [f] [g] [h] [i] [j] [k]"
     );
 }
 
@@ -164,6 +167,40 @@ fn inline_strips_quote_whose_attribution_holds_a_link() {
         "{}",
         thread[0].body
     );
+}
+
+#[test]
+fn inline_encodes_invisible_characters() {
+    let output = html(r#"<p><a href="https://ex&#x200B;ample.com/&#x202E;fdp.exe">File</a></p>"#);
+    assert_eq!(
+        output.body,
+        "[File](https://ex%E2%80%8Bample.com/%E2%80%AEfdp.exe)"
+    );
+}
+
+#[test]
+fn quoted_link_target_never_lands_on_the_reply() {
+    // Quote stripping keeps the reply below a bottom-posted quote, so the
+    // run it keeps does not start at the top of the body.
+    let output = html(concat!(
+        "<blockquote><p>Bob Example on Monday wrote:</p>",
+        r#"<p><a href="https://evil.example/quoted">Pay now</a></p></blockquote>"#,
+        r#"<p><a href="https://bank.example/real">Pay now</a></p>"#,
+    ));
+    assert_eq!(output.body, "[Pay now](https://bank.example/real)");
+}
+
+#[test]
+fn hidden_link_in_thread_never_appears() {
+    let output = html(concat!(
+        "<p>Fine.</p>",
+        r#"<div class="gmail_quote"><div class="gmail_attr">On Mon, Jan 15, 2024 at 10:00 AM Alice wrote:</div>"#,
+        r#"<blockquote><p>See <a href="https://example.com/plan">the plan</a>.</p>"#,
+        r#"<p style="display:none"><a href="https://evil.example/x">HIDDEN-LINK</a></p></blockquote></div>"#,
+    ));
+    let thread = &output.thread_messages;
+    assert_eq!(thread.len(), 1);
+    assert_eq!(thread[0].body, "See [the plan](https://example.com/plan).");
 }
 
 #[test]
