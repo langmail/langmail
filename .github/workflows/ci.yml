@@ -67,10 +67,10 @@ jobs:
       - name: Build native module
         working-directory: packages/langmail
         run: npm run build
-      - name: Check index.js is up to date
+      - name: Check the binding loader is up to date
         if: matrix.os == 'ubuntu-latest'
         working-directory: packages/langmail
-        run: git diff --exit-code index.js index.d.ts
+        run: git diff --exit-code index.js index.d.ts native.js native.d.ts
       - name: Run tests
         working-directory: packages/langmail
         run: npm test
