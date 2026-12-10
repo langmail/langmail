@@ -263,6 +263,9 @@ Tokens per email (`o200k_base`), as [`bench/run.sh`](https://github.com/langmail
 
 | Fixture | stdlib + html2text | langmail | Change |
 | --- | ---: | ---: | ---: |
+| `bench/corpus/outlook-scope-change.eml` | 280 | 82 | -71% |
+| `bench/corpus/payment-hold-thread.eml` | 283 | 97 | -66% |
+| `bench/corpus/rescheduled-review.eml` | 346 | 95 | -73% |
 | `fixtures/amie-promo.eml` | 248 | 200 | -19% |
 | `fixtures/direct.eml` | 91 | 86 | -5% |
 | `fixtures/eventspace-booking.eml` | 1,800 | 110 | -94% |
@@ -278,9 +281,6 @@ Tokens per email (`o200k_base`), as [`bench/run.sh`](https://github.com/langmail
 | `fixtures/outlook-reply-en.eml` | 122 | 62 | -49% |
 | `fixtures/outlook-reply-es.eml` | 141 | 70 | -50% |
 | `fixtures/outlook-reply-fr.eml` | 140 | 64 | -54% |
-| `bench/corpus/outlook-scope-change.eml` | 280 | 82 | -71% |
-| `bench/corpus/payment-hold-thread.eml` | 283 | 97 | -66% |
-| `bench/corpus/rescheduled-review.eml` | 346 | 95 | -73% |
 | `fixtures/tk-message.eml` | 323 | 215 | -33% |
 | `fixtures/zero-width.eml` | 1,365 | 360 | -74% |
 | **Total** | **14,533** | **5,033** | **-65%** |

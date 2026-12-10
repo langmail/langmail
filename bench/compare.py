@@ -44,9 +44,7 @@ def with_langmail(raw: bytes) -> str:
 
 
 def fixtures() -> list[Path]:
-    return sorted(
-        (p for d in CORPUS_DIRS for p in d.glob("*.eml")), key=lambda p: p.name
-    )
+    return sorted(p for d in CORPUS_DIRS for p in d.glob("*.eml"))
 
 
 def table() -> None:
