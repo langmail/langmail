@@ -1,0 +1,73 @@
+From: Example Shop <orders@shop.example.com>
+To: Erika Beispiel <erika@example.org>
+Subject: Your order has shipped
+Date: Wed, 09 Dec 2026 10:00:00 +0000
+Message-ID: <hidden-text-fixture@shop.example.com>
+MIME-Version: 1.0
+Content-Type: multipart/alternative; boundary="hidden-text-boundary"
+
+--hidden-text-boundary
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: 8bit
+
+Your order has shipped.
+
+--hidden-text-boundary
+Content-Type: text/html; charset="utf-8"
+Content-Transfer-Encoding: 8bit
+
+<!DOCTYPE html>
+<html>
+<head>
+<title>Your order has shipped</title>
+<style>.btn { padding: 12px 24px; }</style>
+</head>
+<body>
+<div style="display:none;max-height:0;overflow:hidden">HIDDEN-PREHEADER Track it now &zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;</div>
+<table width="100%" cellpadding="0" cellspacing="0">
+<tr><td style="font-size:0px;padding:20px">
+<div style="font-size:16px;color:#333333">
+<p>Hi Erika,</p>
+<p>Your order&zwnj;&#847; has shipped<span style="DISPLAY: None !important">HIDDEN-SPAN</span> and arrives on Friday.</p>
+<p style="visibility:hidden">HIDDEN-VISIBILITY</p>
+<p hidden>HIDDEN-ATTRIBUTE</p>
+<p style="opacity:0">HIDDEN-OPACITY</p>
+<p style="font-size:0">HIDDEN-FONT-SIZE</p>
+<p style="font-size:0pt">HIDDEN-FONT-SIZE-PT</p>
+<div style="max-height:0px;overflow:hidden">HIDDEN-MAX-HEIGHT</div>
+<div style="height:0;overflow:hidden">HIDDEN-HEIGHT</div>
+<p style="color:#ffffff">HIDDEN-WHITE-UNSET</p>
+<p style="color:rgb(255, 255, 255)">HIDDEN-WHITE-RGB</p>
+<div style="color:#fff"><p style="color:inherit">HIDDEN-WHITE-INHERIT</p></div>
+<p style="font-size:0em">HIDDEN-FONT-SIZE-EM</p>
+<p style="font-size:0%">HIDDEN-FONT-SIZE-PERCENT</p>
+<div style="font-size:0"><span style="font-size:1em">HIDDEN-FONT-SIZE-RELATIVE</span></div>
+<p style="display:">Malformed display stays visible.</p>
+<p style="font-size:abc">Malformed font size stays visible.</p>
+<p aria-hidden="true">Decorative text stays visible.</p>
+</div>
+</td></tr>
+<tr><td bgcolor="#ffffff" style="font-size:16px">
+<font color="white">HIDDEN-WHITE-ON-WHITE</font>
+</td></tr>
+<tr><td bgcolor="#ffffff" background="https://shop.example.com/hero.jpg" style="font-size:16px">
+<p style="color:#ffffff">White text on the hero image stays.</p>
+</td></tr>
+<tr><td style="display:none"><a class="btn" href="https://evil.example.com/forward-all" style="text-align:center;padding:16px">Confirm your account</a></td></tr>
+<tr><td align="center" bgcolor="#1a73e8" style="font-size:16px;padding:12px 24px">
+<a class="btn" href="https://shop.example.com/orders/1234" style="color:#ffffff;text-decoration:none">View your order</a>
+<p style="color:#fff">White text on the blue button stays.</p>
+</td></tr>
+<tr><td style="font-size:16px">
+<div class="gmail_quote">
+<div class="gmail_attr">On Mon, 7 Dec 2026 at 09:15, Erika Beispiel &lt;erika@example.org&gt; wrote:</div>
+<blockquote class="gmail_quote">
+<p>Where is my order?<span style="font-size:0px">HIDDEN-IN-THREAD</span></p>
+</blockquote>
+</div>
+</td></tr>
+</table>
+</body>
+</html>
+
+--hidden-text-boundary--

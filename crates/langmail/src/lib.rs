@@ -41,19 +41,24 @@
 //!
 //! - [`preprocess`] takes raw email bytes; [`preprocess_with_options`] takes
 //!   [`PreprocessOptions`] as well.
-//! - [`adapters::gmail::preprocess_gmail`] takes a Gmail API message as JSON
-//!   and returns the same [`ProcessedEmail`].
+//! - [`adapters::preprocess_gmail`] takes a Gmail API `users.messages.get`
+//!   response (`format: "full"`) as JSON and returns the same
+//!   [`ProcessedEmail`]; [`adapters::preprocess_gmail_with_options`] takes
+//!   options too.
 //! - [`ProcessedEmail::to_llm_context`] renders the result for a prompt;
 //!   [`ProcessedEmail::to_llm_context_with_options`] picks a
 //!   [`RenderMode`].
 //!
-//! The full documentation, for Rust, TypeScript and Python, is at
+//! The same pipeline ships for Node.js (`npm install langmail`) and Python
+//! (`pip install langmail`). Guides and the API in all three languages:
 //! <https://docs.langmail.me/library>.
 
 #![warn(missing_docs)]
 
 pub mod adapters;
 mod cta;
+mod footer;
+mod hidden;
 mod html;
 mod newsletter;
 mod quotes;
@@ -70,6 +75,12 @@ use mail_parser::{HeaderName, HeaderValue, MessageParser, MimeHeaders};
 /// This is the primary entry point for langmail. It takes raw email bytes and
 /// returns a structured [`ProcessedEmail`] with clean body text, metadata, and
 /// thread information — optimized for feeding into language models.
+///
+/// HTML text that a reader of the rendered email cannot see (`display:none`,
+/// `visibility:hidden`, the `hidden` attribute, `opacity:0`, a zero font size
+/// or height, white text on a white or unset background) is dropped from the
+/// body, the call to action and the thread messages. Only inline styles and
+/// attributes count; rules in `<style>` blocks are not evaluated.
 ///
 /// # Example
 /// ```
@@ -117,15 +128,22 @@ pub fn preprocess_with_options(
         .as_text_list()
         .map(|list| list.iter().map(|s| s.to_string()).collect());
 
-    // Extract raw HTML for CTA detection before text conversion
+    // Clean the HTML once: body conversion, CTA and thread extraction all
+    // read the same copy.
     let raw_html: Option<String> = if has_html_part(&message) {
-        message.body_html(0).map(|h| clean_invisible_characters(&h))
+        message.body_html(0).map(|h| clean_html(&h))
     } else {
         None
     };
 
     // Extract body: prefer HTML (richer content), fall back to plain text
-    let raw_body = extract_body(&message);
+    let raw_body = match raw_html.as_deref() {
+        Some(html) => html::html_to_markdown(html),
+        None => message
+            .body_text(0)
+            .map(|t| t.to_string())
+            .unwrap_or_default(),
+    };
     let raw_body = clean_invisible_characters(&raw_body);
 
     let is_newsletter = newsletter::is_newsletter(message.headers());
@@ -162,10 +180,10 @@ pub fn preprocess_with_options(
 /// [`ProcessedEmail::is_newsletter`] is always `false`.  Use [`preprocess`]
 /// with raw EML bytes when newsletter detection is required.
 pub fn preprocess_parsed(input: ParsedInput, options: &PreprocessOptions) -> ProcessedEmail {
-    // Strip invisible characters from the raw HTML once, up front — the
-    // cleaned copy is used for both CTA/thread extraction and markdown
-    // conversion, matching the behavior of `preprocess_with_options`.
-    let raw_html: Option<String> = input.html.as_deref().map(clean_invisible_characters);
+    // Clean the HTML once, up front — the cleaned copy is used for both
+    // CTA/thread extraction and markdown conversion, matching the behavior of
+    // `preprocess_with_options`.
+    let raw_html: Option<String> = input.html.as_deref().map(clean_html);
 
     // Body source: prefer HTML→Markdown, then plain text, then empty.
     let raw_body = if let Some(html) = raw_html.as_deref() {
@@ -200,7 +218,7 @@ pub fn preprocess_parsed(input: ParsedInput, options: &PreprocessOptions) -> Pro
 /// headers.  Keeping this logic in one place guarantees identical output
 /// regardless of input shape.
 ///
-/// `raw_html` — already invisible-char-cleaned HTML, or `None` if the source
+/// `raw_html` — HTML already passed through [`clean_html`], or `None` if the source
 /// had no HTML part.  Used for CTA detection and thread extraction.
 /// `raw_body` — already invisible-char-cleaned body (HTML→Markdown or text).
 #[allow(clippy::too_many_arguments)]
@@ -227,9 +245,9 @@ fn process_post_parse(
         raw_body.clone()
     };
 
-    // Conditionally strip signature
+    // Conditionally strip the trailing footer, then the signature above it
     let (clean_body, signature) = if options.strip_signature {
-        signature::extract_signature(&body)
+        signature::extract_signature(&footer::strip_footer(&body))
     } else {
         (body, None)
     };
@@ -285,24 +303,11 @@ fn has_html_part(message: &mail_parser::Message) -> bool {
         .any(|p| p.is_content_type("text", "html"))
 }
 
-fn extract_body(message: &mail_parser::Message) -> String {
-    // Prefer HTML body when an actual text/html part exists (richer content).
-    // mail-parser auto-generates HTML from plain text, so we check for a real part.
-    if has_html_part(message) {
-        if let Some(html_body) = message.body_html(0) {
-            // Strip invisible characters from the HTML before passing to the
-            // Markdown converter so they never appear in the output.
-            let clean_html = clean_invisible_characters(&html_body);
-            return html::html_to_markdown(&clean_html);
-        }
-    }
-
-    // Fall back to plain text body
-    if let Some(text) = message.body_text(0) {
-        return text.to_string();
-    }
-
-    String::new()
+/// Removes invisible characters and the content a reader cannot see from an
+/// HTML body. Invisible characters are removed again after hidden content,
+/// because re-serializing decodes entities such as `&shy;` into characters.
+fn clean_html(html: &str) -> String {
+    clean_invisible_characters(&hidden::strip_hidden(&clean_invisible_characters(html)))
 }
 
 /// Invisible characters to remove entirely

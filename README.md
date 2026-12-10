@@ -58,12 +58,26 @@ CONTENT:
 Friday works. I'll send the **release notes** tonight.
 ```
 
+## When to use langmail
+
+Use it when email goes into a prompt: raw RFC 5322 messages (`.eml` files, IMAP or JMAP downloads, inbound webhooks with the full MIME source) or Gmail API messages fetched with `format: "full"`. It returns the new text of the message as Markdown, without quoted replies or the signature, and the headers as fields.
+
+It does not send mail, fetch it from a server (use an IMAP, JMAP or Gmail client for that and hand the message to langmail), or edit and re-serialize MIME messages.
+
+| Language | Install | Core calls |
+| --- | --- | --- |
+| Node.js | `npm install langmail` | `preprocess(buffer)`, `preprocessGmail(msg)`, then `toLlmContext(email)` |
+| Python | `pip install langmail` | `preprocess(raw_bytes)`, `preprocess_gmail(json.dumps(msg))`, then `to_llm_context(email)` |
+| Rust | `cargo add langmail` | `langmail::preprocess(&raw)`, `langmail::adapters::preprocess_gmail(&json)`, then `email.to_llm_context()` |
+
 ## Features
 
 - **MIME parsing** — handles nested multipart messages, attachments, and encoded headers
 - **HTML to Markdown** — converts HTML email bodies to clean Markdown, preserving links, headings, and structure
+- **Hidden text removal** — drops HTML text the reader never sees (`display:none`, `visibility:hidden`, the `hidden` attribute, `opacity:0`, a zero font size, a zero height with `overflow:hidden`, white text on a white or unset background), so hidden prompt injections don't reach the model
 - **Quote stripping** — detects and removes quoted replies from Gmail, Outlook, Apple Mail, forwarded messages, and `>` prefixed lines; supports English, German, French, and Spanish
 - **Signature removal** — strips signatures (preserved separately in the output); detected via `-- ` delimiter and heuristics
+- **Footer removal** — drops trailing sender boilerplate (unsubscribe and preference links, "You are receiving this because…", the sender's postal address and copyright line); runs with signature removal
 - **CTA extraction** — extracts the primary call-to-action from HTML emails via JSON-LD or heuristic link scoring; filters out unsubscribe/privacy/logo links
 - **Thread history** — extracts quoted reply blocks into a structured list (oldest first); available via the thread-history render mode
 - **Whitespace cleanup** — normalizes excessive blank lines and trailing spaces
@@ -80,7 +94,7 @@ email preprocessing library that prepares raw email content for LLM
 consumption — parsing, cleaning, and rendering it into context strings.
 
 Before writing any code, fetch the current API reference at:
-https://docs.langmail.me/llms.txt
+https://docs.langmail.me/library/llms.txt
 
 Use it to determine the correct package name, install method, and API
 for this project's language and runtime, then implement accordingly.
@@ -124,7 +138,7 @@ import { readFileSync } from "fs";
 const raw = readFileSync("message.eml");
 const email = preprocess(raw);
 
-// Or from a string (e.g. Gmail API response)
+// Or from a raw message you already hold as a string
 const fromString = preprocessString(rawEmailString);
 
 console.log(email.body);
@@ -231,7 +245,7 @@ Typical throughput on a modern machine: **10,000+ emails/second** for plain text
 
 ## Contributing
 
-Contributions welcome — see [CONTRIBUTING.md](./CONTRIBUTING.md) for the development setup, test/format/clippy workflow, and commit-message conventions.
+Contributions welcome — see [CONTRIBUTING.md](https://github.com/langmail/langmail/blob/main/CONTRIBUTING.md) for the development setup, test/format/clippy workflow, and commit-message conventions.
 
 ## License
 
