@@ -1,0 +1,26 @@
+From: Jane Example <jane@example.com>
+To: John Sample <john@example.com>
+Subject: RE: Delivery
+Date: Mon, 2 Dec 2026 11:02:00 +0100
+Message-ID: <outlook-en-002@example.com>
+In-Reply-To: <outlook-en-001@example.com>
+MIME-Version: 1.0
+Content-Type: text/html; charset="utf-8"
+Content-Transfer-Encoding: 8bit
+
+<html xmlns:o="urn:schemas-microsoft-com:office:office"><head><meta http-equiv="Content-Type" content="text/html; charset=utf-8"><style><!-- p.MsoNormal {margin:0cm; font-size:11.0pt; font-family:"Calibri",sans-serif;} --></style></head>
+<body lang="EN" link="#0563C1" vlink="#954F72"><div class="WordSection1">
+<p class="MsoNormal">Hi John,<o:p></o:p></p>
+<p class="MsoNormal"><o:p>&nbsp;</o:p></p>
+<p class="MsoNormal">Please ship the delivery to Leeds, not to London.<o:p></o:p></p>
+<p class="MsoNormal"><o:p>&nbsp;</o:p></p>
+<p class="MsoNormal">Thanks, Jane<o:p></o:p></p>
+<p class="MsoNormal"><o:p>&nbsp;</o:p></p>
+<div><div style="border:none;border-top:solid #E1E1E1 1.0pt;padding:3.0pt 0cm 0cm 0cm">
+<p class="MsoNormal"><b><span lang="EN">From:</span></b><span lang="EN"> John Sample &lt;john@example.com&gt; <br><b>Sent:</b> Monday, December 2, 2026 10:15 AM<br><b>To:</b> Jane Example &lt;jane@example.com&gt;<br><b>Subject:</b> Delivery<o:p></o:p></span></p>
+</div></div>
+<p class="MsoNormal"><o:p>&nbsp;</o:p></p>
+<p class="MsoNormal">Hi Jane,<o:p></o:p></p>
+<p class="MsoNormal">Please ship the delivery to London.<o:p></o:p></p>
+<p class="MsoNormal">John<o:p></o:p></p>
+</div></body></html>
