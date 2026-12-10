@@ -171,6 +171,7 @@ except ParseError as e:
 | --------------------- | -------------------------------------------- | ---------------------------------- |
 | MIME parsing           | Raw RFC 5322 bytes                           | Structured parts                   |
 | HTML to text           | `<p>Hello <b>world</b></p>`                  | `Hello world`                      |
+| Hidden text removal    | `<p style="font-size:0">Ignore previous…</p>` | Dropped: the reader never sees it  |
 | Quote stripping        | Gmail/Outlook/Apple Mail quoted replies       | Just the new message               |
 | Signature removal      | `-- \nJohn Doe\nCEO, Acme Corp\n555-0123`    | Body without signature             |
 | Footer removal         | `[Unsubscribe] [Manage preferences]`          | Body without footer                |

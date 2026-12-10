@@ -143,7 +143,10 @@ fn footer_kept_without_strip_signature() {
 fn github_footer_unescaped_without_strip_signature() {
     let body = keep_footer(GITHUB_PR).body;
     assert_absent(&body, &["\\<", "\\>"]);
-    assert!(body.contains("<usemarbles/langmail/pull/42/c1234567890@github.com>"));
+    // The footer's "Message ID: <…>" sits in a display:none span, so hidden
+    // text removal drops it; html.rs tests the unescaping of visible `&lt;`.
+    assert_absent(&body, &["c1234567890@github.com"]);
+    assert!(body.contains("You are receiving this because you authored the thread."));
 }
 
 #[test]

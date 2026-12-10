@@ -188,8 +188,8 @@ impl ProcessedEmail {
 /// feed langmail's cleaning pipeline without re-parsing MIME.
 ///
 /// `html` and `text` are the raw, already-decoded bodies; langmail will still
-/// strip invisible characters, convert HTML→Markdown, and run the usual
-/// quote/signature/thread extraction on top.
+/// strip invisible characters and hidden HTML text, convert HTML→Markdown,
+/// and run the usual quote/signature/thread extraction on top.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ParsedInput {

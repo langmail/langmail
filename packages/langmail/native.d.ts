@@ -76,7 +76,8 @@ export interface NapiThreadMessage {
  * Preprocess a raw email into an LLM-ready structure.
  *
  * Accepts raw email bytes (RFC 5322 / EML format) and returns a structured
- * object with clean body text and metadata.
+ * object with clean body text and metadata. HTML text the reader cannot see
+ * (`display:none`, `font-size:0`, white on white, …) is dropped.
  *
  * @param raw - Raw email as a Buffer or Uint8Array
  * @returns Preprocessed email output

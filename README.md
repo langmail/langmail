@@ -62,6 +62,7 @@ Friday works. I'll send the **release notes** tonight.
 
 - **MIME parsing** — handles nested multipart messages, attachments, and encoded headers
 - **HTML to Markdown** — converts HTML email bodies to clean Markdown, preserving links, headings, and structure
+- **Hidden text removal** — drops HTML text the reader never sees (`display:none`, `visibility:hidden`, the `hidden` attribute, `opacity:0`, a zero font size, a zero height with `overflow:hidden`, white text on a white or unset background), so hidden prompt injections don't reach the model
 - **Quote stripping** — detects and removes quoted replies from Gmail, Outlook, Apple Mail, forwarded messages, and `>` prefixed lines; supports English, German, French, and Spanish
 - **Signature removal** — strips signatures (preserved separately in the output); detected via `-- ` delimiter and heuristics
 - **Footer removal** — drops trailing sender boilerplate (unsubscribe and preference links, "You are receiving this because…", the sender's postal address and copyright line); runs with signature removal
