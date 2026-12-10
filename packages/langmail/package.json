@@ -1,6 +1,6 @@
 {
 	"name": "langmail",
-	"version": "0.14.0",
+	"version": "0.14.1",
 	"description": "Turns raw email into clean Markdown for LLMs, in Rust with Node.js and Python bindings.",
 	"main": "index.js",
 	"types": "index.d.ts",
@@ -56,10 +56,10 @@
 		"@napi-rs/cli": "^3.6.2"
 	},
 	"optionalDependencies": {
-		"langmail-win32-x64-msvc": "0.14.0",
-		"langmail-darwin-x64": "0.14.0",
-		"langmail-linux-x64-gnu": "0.14.0",
-		"langmail-darwin-arm64": "0.14.0",
-		"langmail-linux-arm64-gnu": "0.14.0"
+		"langmail-win32-x64-msvc": "0.14.1",
+		"langmail-darwin-x64": "0.14.1",
+		"langmail-linux-x64-gnu": "0.14.1",
+		"langmail-darwin-arm64": "0.14.1",
+		"langmail-linux-arm64-gnu": "0.14.1"
 	}
 }
