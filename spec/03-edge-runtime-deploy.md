@@ -63,11 +63,11 @@ CI runs the full test suite against each target:
 
 | Runtime              | Build       | CI job                   |
 | -------------------- | ----------- | ------------------------ |
-| Node 18/20/22        | native      | existing                 |
+| Node 22/24           | native      | existing                 |
 | Bun latest           | native      | new                      |
 | Cloudflare Workers   | WASM        | `wrangler dev` + Vitest  |
 | Vercel Edge          | WASM        | `@edge-runtime/vm`       |
-| AWS Lambda (Node 20) | native      | zip + invoke             |
+| AWS Lambda (Node 22) | native      | zip + invoke             |
 | Deno                 | WASM        | `deno test`              |
 
 One integration test per runtime: `preprocessString` on a canonical fixture, assert `ProcessedEmail` shape.

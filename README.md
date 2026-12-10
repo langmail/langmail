@@ -106,7 +106,7 @@ for this project's language and runtime, then implement accordingly.
 npm install langmail
 ```
 
-Requires **Node.js 18+**.
+Requires **Node.js 22+**.
 
 ### Rust
 
