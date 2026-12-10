@@ -144,6 +144,26 @@ impl ProcessedEmail {
     }
 }
 
+/// How links in an HTML body appear in `body` and the thread messages.
+///
+/// Links inside HTML a reader cannot see never appear, in either mode.
+/// Plain-text bodies and `primary_cta` are the same in both.
+#[pyclass(module = "langmail", eq, eq_int, from_py_object)]
+#[derive(Clone, Debug, PartialEq)]
+pub enum LinkMode {
+    /// Only the link text, in brackets: `[Security & access]`. Saves tokens,
+    /// since email links are mostly tracking URLs.
+    Drop = 0,
+    /// The link text with its target, as a Markdown link:
+    /// `[Security & access](https://example.com/settings)`. Only `http`,
+    /// `https`, `mailto` and `tel` targets are kept; a link with any other
+    /// target renders as in `Drop`, and one whose text is its target shows
+    /// the URL once. Spaces, parentheses, angle brackets and backslashes in a
+    /// target are percent-encoded. The same quotes, signature and footer are
+    /// stripped as in `Drop`.
+    Inline = 1,
+}
+
 /// Options for customizing preprocessing behavior.
 #[pyclass(module = "langmail", get_all, set_all, skip_from_py_object)]
 #[derive(Clone)]
@@ -155,27 +175,51 @@ pub struct PreprocessOptions {
     /// the sender's postal address and copyright line). The signature is
     /// returned in `signature`; the footer is dropped. Default: True.
     pub strip_signature: bool,
-    /// Maximum body length in characters. 0 = no limit. Default: 0.
+    /// Maximum body length in characters, link targets included; a target
+    /// that would not fit whole is left out. 0 = no limit. Default: 0.
     pub max_body_length: usize,
+    /// How links in an HTML body appear: their text only, or their text with
+    /// the target. Default: LinkMode.Drop.
+    pub links: LinkMode,
 }
 
 #[pymethods]
 impl PreprocessOptions {
     #[new]
-    #[pyo3(signature = (strip_quotes=true, strip_signature=true, max_body_length=0))]
-    fn new(strip_quotes: bool, strip_signature: bool, max_body_length: usize) -> Self {
+    #[pyo3(signature = (strip_quotes=true, strip_signature=true, max_body_length=0, links=LinkMode::Drop))]
+    fn new(
+        strip_quotes: bool,
+        strip_signature: bool,
+        max_body_length: usize,
+        links: LinkMode,
+    ) -> Self {
         Self {
             strip_quotes,
             strip_signature,
             max_body_length,
+            links,
         }
     }
 
     fn __repr__(&self) -> String {
         format!(
-            "PreprocessOptions(strip_quotes={}, strip_signature={}, max_body_length={})",
-            self.strip_quotes, self.strip_signature, self.max_body_length
+            "PreprocessOptions(strip_quotes={}, strip_signature={}, max_body_length={}, links=LinkMode.{:?})",
+            self.strip_quotes, self.strip_signature, self.max_body_length, self.links
         )
+    }
+}
+
+impl From<&PreprocessOptions> for ::langmail::PreprocessOptions {
+    fn from(options: &PreprocessOptions) -> Self {
+        Self {
+            strip_quotes: options.strip_quotes,
+            strip_signature: options.strip_signature,
+            max_body_length: options.max_body_length,
+            links: match options.links {
+                LinkMode::Drop => ::langmail::LinkMode::Drop,
+                LinkMode::Inline => ::langmail::LinkMode::Inline,
+            },
+        }
     }
 }
 
@@ -230,11 +274,7 @@ fn preprocess_string(raw: &str) -> PyResult<ProcessedEmail> {
 ///     >>> print(langmail.to_llm_context(email))
 #[pyfunction]
 fn preprocess_with_options(raw: &[u8], options: &PreprocessOptions) -> PyResult<ProcessedEmail> {
-    let core_options = ::langmail::PreprocessOptions {
-        strip_quotes: options.strip_quotes,
-        strip_signature: options.strip_signature,
-        max_body_length: options.max_body_length,
-    };
+    let core_options = ::langmail::PreprocessOptions::from(options);
 
     let result = ::langmail::preprocess_with_options(raw, &core_options)
         .map_err(|e| ParseError::new_err(e.to_string()))?;
@@ -261,11 +301,7 @@ fn preprocess_gmail(
     options: Option<&PreprocessOptions>,
 ) -> PyResult<ProcessedEmail> {
     let core_options = options
-        .map(|o| ::langmail::PreprocessOptions {
-            strip_quotes: o.strip_quotes,
-            strip_signature: o.strip_signature,
-            max_body_length: o.max_body_length,
-        })
+        .map(::langmail::PreprocessOptions::from)
         .unwrap_or_default();
 
     let result = ::langmail::adapters::preprocess_gmail_with_options(msg_json, &core_options)
@@ -417,6 +453,7 @@ fn langmail(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<CallToAction>()?;
     m.add_class::<ThreadMessage>()?;
     m.add_class::<RenderMode>()?;
+    m.add_class::<LinkMode>()?;
     m.add_class::<LlmContextOptions>()?;
     m.add_class::<PreprocessOptions>()?;
     m.add("ParseError", m.py().get_type::<ParseError>())?;

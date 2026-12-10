@@ -1,29 +1,179 @@
+use std::sync::{Arc, Mutex};
+
 use htmd::element_handler::Handlers;
 use htmd::{Element, HtmlToMarkdown};
+
+use crate::LinkMode;
+
+/// Stands in for a link target in [`LinkedMarkdown::marked`]: a private-use
+/// character, which no cleaning step touches.
+const LINK_MARK: char = '\u{E000}';
+
+/// Link schemes whose targets [`LinkMode::Inline`] keeps. Any other scheme
+/// (`javascript:`, `data:`, …) carries no address an agent can open.
+const KEPT_SCHEMES: [&str; 4] = ["http", "https", "mailto", "tel"];
+
+/// Markdown of an HTML body, with the place of every kept link target marked.
+///
+/// The cleaning steps (quotes, footer, signature, whitespace) run on
+/// [`LinkedMarkdown::markdown`], the text exactly as [`LinkMode::Drop`]
+/// renders it, so both modes strip the same content; [`LinkedMarkdown::with_targets`]
+/// then puts the targets back into what is left.
+pub struct LinkedMarkdown {
+    /// The Markdown, with a [`LINK_MARK`] right after each link's `]` whose
+    /// target is kept.
+    pub marked: String,
+    /// The kept targets, in the order of their marks.
+    targets: Vec<String>,
+}
+
+impl LinkedMarkdown {
+    /// A body without links, such as a plain-text one.
+    pub fn text(text: String) -> Self {
+        Self {
+            marked: text,
+            targets: Vec::new(),
+        }
+    }
+
+    /// Applies `clean` to the marked text. `clean` must keep every
+    /// [`LINK_MARK`] and the character before it.
+    pub fn map(self, clean: impl FnOnce(&str) -> String) -> Self {
+        Self {
+            marked: clean(&self.marked),
+            targets: self.targets,
+        }
+    }
+
+    /// The Markdown as [`LinkMode::Drop`] renders it.
+    pub fn markdown(&self) -> String {
+        self.marked.chars().filter(|&c| c != LINK_MARK).collect()
+    }
+
+    /// Puts the link targets back into `cleaned`, which the cleaning steps
+    /// made of [`LinkedMarkdown::markdown`] by keeping a run of its lines and
+    /// deleting whitespace. Each character of `cleaned` is matched to its
+    /// first occurrence in what is left of the Markdown, so a step that
+    /// deleted text in the middle would misplace targets. A link whose `]`
+    /// was deleted loses its target. If `cleaned` is not such a deletion,
+    /// `cleaned` comes back without targets.
+    ///
+    /// With `max_chars` above 0, the result stops at that many characters,
+    /// and a target that would not fit whole is left out, so no link points
+    /// at a cut URL.
+    pub fn with_targets(&self, cleaned: &str, max_chars: usize) -> String {
+        if self.targets.is_empty() {
+            return cleaned.to_string();
+        }
+        let budget = if max_chars == 0 {
+            usize::MAX
+        } else {
+            max_chars
+        };
+        let mut used = 0usize;
+        let mut out = String::with_capacity(
+            cleaned.len() + self.targets.iter().map(|t| t.len() + 2).sum::<usize>(),
+        );
+        let mut rest = cleaned.chars().peekable();
+        let mut targets = self.targets.iter();
+        let mut kept_last = false;
+        for c in self.marked.chars() {
+            if c == LINK_MARK {
+                let Some(target) = targets.next() else {
+                    return cleaned.to_string();
+                };
+                let len = target.chars().count() + 2;
+                if kept_last && used.saturating_add(len) <= budget {
+                    out.push('(');
+                    out.push_str(target);
+                    out.push(')');
+                    used += len;
+                }
+            } else if rest.peek() == Some(&c) {
+                rest.next();
+                if used < budget {
+                    out.push(c);
+                    used += 1;
+                }
+                kept_last = true;
+            } else {
+                kept_last = false;
+            }
+        }
+        if rest.next().is_some() {
+            return cleaned.to_string();
+        }
+        out
+    }
+}
 
 /// Convert an HTML email body to clean Markdown suitable for LLM processing.
 ///
 /// Uses htmd for proper HTML parsing and Markdown conversion, configured for
 /// email-specific needs:
 /// - Skips non-semantic tags (script, style, img, head, svg)
-/// - Drops anchor hrefs (email links are almost always tracking URLs)
+/// - Renders a link as its text in brackets and drops its href (email links
+///   are almost always tracking URLs)
 /// - Applies whitespace normalisation as a post-processing step
 pub fn html_to_markdown(html: &str) -> String {
+    convert(html, None)
+}
+
+/// Convert an HTML email body to Markdown, marking where each link target
+/// goes when `links` is [`LinkMode::Inline`].
+pub fn html_to_linked_markdown(html: &str, links: LinkMode) -> LinkedMarkdown {
+    let plain = || LinkedMarkdown {
+        marked: html_to_markdown(html),
+        targets: Vec::new(),
+    };
+    if links == LinkMode::Drop {
+        return plain();
+    }
+    let targets = Arc::new(Mutex::new(Vec::new()));
+    let marked = convert(html, Some(Arc::clone(&targets)));
+    let targets = match targets.lock() {
+        Ok(mut targets) => std::mem::take(&mut *targets),
+        Err(_) => return plain(),
+    };
+    // The email's own text can hold the mark character; then the marks no
+    // longer line up with the targets, and the links render as in drop mode.
+    if marked.chars().filter(|&c| c == LINK_MARK).count() != targets.len() {
+        return plain();
+    }
+    LinkedMarkdown { marked, targets }
+}
+
+/// Runs htmd. With `targets`, a link with a kept target gets a [`LINK_MARK`]
+/// after its `]`, and its target is pushed to `targets`.
+fn convert(html: &str, targets: Option<Arc<Mutex<Vec<String>>>>) -> String {
     let converter = HtmlToMarkdown::builder()
         .skip_tags(vec!["script", "style", "img", "head", "svg"])
-        // Render link text in brackets; drop the href entirely.
-        // Email links are almost always opaque tracking URLs with no semantic
-        // value for LLM consumption. Brackets signal "this was a link" without
-        // exposing the URL.
-        .add_handler(vec!["a"], |handlers: &dyn Handlers, element: Element| {
-            let content = handlers.walk_children(element.node).content;
-            let trimmed = content.trim();
-            if trimmed.is_empty() {
-                None
-            } else {
-                Some(format!("[{trimmed}]").into())
-            }
-        })
+        // Render link text in brackets. Brackets signal "this was a link"
+        // without the URL, which in emails is almost always an opaque
+        // tracking URL with no semantic value for LLM consumption.
+        .add_handler(
+            vec!["a"],
+            move |handlers: &dyn Handlers, element: Element| {
+                let content = handlers.walk_children(element.node).content;
+                let trimmed = content.trim();
+                if trimmed.is_empty() {
+                    return None;
+                }
+                let target = targets.as_ref().and_then(|targets| {
+                    let href = element.attrs.iter().find(|a| &*a.name.local == "href")?;
+                    let target = link_target(&href.value)?;
+                    if is_link_text(trimmed, &target) {
+                        return None;
+                    }
+                    targets.lock().ok()?.push(encode_target(&target));
+                    Some(())
+                });
+                Some(match target {
+                    Some(()) => format!("[{trimmed}]{LINK_MARK}").into(),
+                    None => format!("[{trimmed}]").into(),
+                })
+            },
+        )
         // HTML emails use <table> for layout, not data. Rendering them as
         // Markdown tables escapes every `|` in cell content as `&#124;` and
         // produces unreadable output. Override the entire table family to
@@ -48,6 +198,55 @@ pub fn html_to_markdown(html: &str) -> String {
 
     let md = converter.convert(html).unwrap_or_default();
     collapse_whitespace(&unescape_angle_brackets(&md))
+}
+
+/// The target of an `href` that [`LinkMode::Inline`] keeps: one with a
+/// scheme from [`KEPT_SCHEMES`]. Tabs and line breaks inside it and control
+/// characters and spaces around it are dropped first, as browsers do, so
+/// `java\tscript:` is not mistaken for another scheme.
+fn link_target(href: &str) -> Option<String> {
+    let href: String = href
+        .chars()
+        .filter(|c| !matches!(c, '\t' | '\n' | '\r'))
+        .collect();
+    let href = href.trim_matches(|c: char| c <= ' ');
+    let (scheme, _) = href.split_once(':')?;
+    KEPT_SCHEMES
+        .iter()
+        .any(|kept| scheme.eq_ignore_ascii_case(kept))
+        .then(|| href.to_string())
+}
+
+/// Whether the link text already says the target, as in
+/// `<a href="https://example.com">https://example.com</a>`, so the target
+/// would only repeat it.
+fn is_link_text(text: &str, target: &str) -> bool {
+    let text = text.replace('\\', "");
+    let target = target.strip_suffix('/').unwrap_or(target);
+    let text = text.strip_suffix('/').unwrap_or(&text);
+    text == target
+        || target.split_once(':').is_some_and(|(scheme, rest)| {
+            (scheme.eq_ignore_ascii_case("mailto") || scheme.eq_ignore_ascii_case("tel"))
+                && text == rest
+        })
+}
+
+/// Percent-encodes what would end a Markdown link target early or break it
+/// across lines: whitespace, control characters, parentheses, angle
+/// brackets and backslashes (which would escape the closing parenthesis).
+fn encode_target(target: &str) -> String {
+    let mut out = String::with_capacity(target.len());
+    for c in target.chars() {
+        if c.is_whitespace() || c.is_control() || matches!(c, '(' | ')' | '<' | '>' | '\\') {
+            let mut buf = [0u8; 4];
+            for byte in c.encode_utf8(&mut buf).bytes() {
+                out.push_str(&format!("%{byte:02X}"));
+            }
+        } else {
+            out.push(c);
+        }
+    }
+    out
 }
 
 /// Undo the backslash htmd puts before `<` (and before a `>` that starts a

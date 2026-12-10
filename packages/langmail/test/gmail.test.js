@@ -98,6 +98,7 @@ describe("preprocessGmail (Node binding smoke tests)", () => {
         "toLlmContextWithOptions",
         "NapiRenderMode",
         "RenderMode",
+        "LinkMode",
         "preprocessGmail",
       ].sort();
       const actual = Object.keys(pkg).sort();

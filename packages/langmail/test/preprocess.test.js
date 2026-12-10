@@ -1,6 +1,6 @@
 const { describe, it } = require("node:test");
 const assert = require("node:assert/strict");
-const { preprocess, preprocessString, preprocessWithOptions } = require("../index.js");
+const { LinkMode, preprocess, preprocessString, preprocessWithOptions } = require("../index.js");
 
 const SIMPLE_EMAIL = Buffer.from(
   [
@@ -104,6 +104,29 @@ describe("langmail", () => {
       });
 
       assert.ok(result.body.length <= 10);
+    });
+
+    const LINK_EMAIL = Buffer.from(
+      [
+        "From: alice@example.com",
+        "Subject: Settings",
+        "Content-Type: text/html; charset=utf-8",
+        "",
+        '<p>Open <a href="https://example.com/settings">Security &amp; access</a>.</p>',
+      ].join("\r\n"),
+    );
+
+    it("drops link targets by default", () => {
+      const result = preprocessWithOptions(LINK_EMAIL, {});
+
+      assert.equal(result.body, "Open [Security & access].");
+    });
+
+    it("keeps link targets inline", () => {
+      assert.equal(LinkMode.Inline, "Inline");
+      const result = preprocessWithOptions(LINK_EMAIL, { links: LinkMode.Inline });
+
+      assert.equal(result.body, "Open [Security & access](https://example.com/settings).");
     });
   });
 });

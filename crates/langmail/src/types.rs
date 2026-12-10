@@ -226,6 +226,29 @@ pub struct ParsedInput {
     pub references: Option<Vec<String>>,
 }
 
+/// How the links of an HTML body appear in [`ProcessedEmail::body`] and the
+/// thread messages.
+///
+/// Links inside HTML a reader cannot see never appear, in either mode.
+/// Plain-text bodies and [`ProcessedEmail::primary_cta`] are the same in both.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum LinkMode {
+    /// Only the link text, in brackets: `[Security & access]`. Saves tokens,
+    /// since email links are mostly tracking URLs.
+    #[default]
+    Drop,
+    /// The link text with its target, as a Markdown link:
+    /// `[Security & access](https://example.com/settings)`. Only `http`,
+    /// `https`, `mailto` and `tel` targets are kept; a link with any other
+    /// target renders as in [`LinkMode::Drop`], and one whose text is its
+    /// target shows the URL once: `[https://example.com]`.
+    /// Spaces, parentheses, angle brackets and backslashes in a target are
+    /// percent-encoded. The same quotes, signature and footer are stripped
+    /// as in [`LinkMode::Drop`].
+    Inline,
+}
+
 /// Options for customizing preprocessing behavior.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -242,9 +265,15 @@ pub struct PreprocessOptions {
     #[serde(default = "default_true")]
     pub strip_signature: bool,
 
-    /// Maximum body length in characters. 0 = no limit. Default: 0.
+    /// Maximum body length in characters, link targets included; a target
+    /// that would not fit whole is left out. 0 = no limit. Default: 0.
     #[serde(default)]
     pub max_body_length: usize,
+
+    /// How links in an HTML body appear: their text only, or their text with
+    /// the target. Default: [`LinkMode::Drop`].
+    #[serde(default)]
+    pub links: LinkMode,
 }
 
 impl Default for PreprocessOptions {
@@ -253,6 +282,7 @@ impl Default for PreprocessOptions {
             strip_quotes: true,
             strip_signature: true,
             max_body_length: 0,
+            links: LinkMode::Drop,
         }
     }
 }

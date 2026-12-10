@@ -33,6 +33,7 @@ from typing import ClassVar, Optional, final
 __all__ = [
     "Address",
     "CallToAction",
+    "LinkMode",
     "LlmContextOptions",
     "ParseError",
     "PreprocessOptions",
@@ -94,6 +95,30 @@ class RenderMode:
     """Strip all quoted content — only the latest message is rendered."""
     ThreadHistory: ClassVar[RenderMode]
     """Render quoted replies as a chronological transcript below the main content."""
+    __hash__: ClassVar[None]  # type: ignore[assignment]
+    def __int__(self) -> int: ...
+
+@final
+class LinkMode:
+    """How links in an HTML body appear in `body` and the thread messages.
+
+    Links inside HTML a reader cannot see never appear, in either mode.
+    Plain-text bodies and `primary_cta` are the same in both.
+    """
+
+    Drop: ClassVar[LinkMode]
+    """Only the link text, in brackets: `[Security & access]`. Saves tokens,
+    since email links are mostly tracking URLs.
+    """
+    Inline: ClassVar[LinkMode]
+    """The link text with its target, as a Markdown link:
+    `[Security & access](https://example.com/settings)`. Only `http`,
+    `https`, `mailto` and `tel` targets are kept; a link with any other
+    target renders as in `Drop`, and one whose text is its target shows
+    the URL once. Spaces, parentheses, angle brackets and backslashes in a
+    target are percent-encoded. The same quotes, signature and footer are
+    stripped as in `Drop`.
+    """
     __hash__: ClassVar[None]  # type: ignore[assignment]
     def __int__(self) -> int: ...
 
@@ -168,12 +193,19 @@ class PreprocessOptions:
     returned in `signature`; the footer is dropped. Default: True.
     """
     max_body_length: int
-    """Maximum body length in characters. 0 = no limit. Default: 0."""
+    """Maximum body length in characters, link targets included; a target
+    that would not fit whole is left out. 0 = no limit. Default: 0.
+    """
+    links: LinkMode
+    """How links in an HTML body appear: their text only, or their text with
+    the target. Default: LinkMode.Drop.
+    """
     def __new__(
         cls,
         strip_quotes: bool = True,
         strip_signature: bool = True,
         max_body_length: int = 0,
+        links: LinkMode = ...,
     ) -> PreprocessOptions: ...
 
 class ParseError(ValueError):

@@ -33,5 +33,6 @@ module.exports = {
   toLlmContextWithOptions: native.toLlmContextWithOptions,
   NapiRenderMode: native.NapiRenderMode,
   RenderMode: native.NapiRenderMode,
+  LinkMode: native.LinkMode,
   preprocessGmail,
 }

@@ -158,12 +158,13 @@ result = preprocess_string(raw_email_string)
 ### With options
 
 ```python
-from langmail import preprocess_with_options, PreprocessOptions
+from langmail import preprocess_with_options, LinkMode, PreprocessOptions
 
 options = PreprocessOptions(
     strip_quotes=True,       # Remove quoted replies (default: True)
     strip_signature=True,    # Remove email signatures and footers (default: True)
     max_body_length=4000,    # Truncate body to N chars (default: 0 = no limit)
+    links=LinkMode.Inline,   # Keep link targets as [text](url) (default: LinkMode.Drop, text only)
 )
 
 result = preprocess_with_options(raw, options)
@@ -239,6 +240,7 @@ except ParseError as e:
 | Quote stripping        | Gmail/Outlook/Apple Mail quoted replies       | Just the new message               |
 | Signature removal      | `-- \nJohn Doe\nCEO, Acme Corp\n555-0123`    | Body without signature             |
 | Footer removal         | `[Unsubscribe] [Manage preferences]`          | Body without footer                |
+| Links                  | `<a href="https://example.com/x">Invoice</a>` | `[Invoice]`, or `[Invoice](https://example.com/x)` with `LinkMode.Inline` |
 | Whitespace cleanup     | Excessive blank lines, trailing spaces        | Clean, normalized text             |
 
 ## Supported quote patterns
