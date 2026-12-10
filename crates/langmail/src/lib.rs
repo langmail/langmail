@@ -1,43 +1,59 @@
 //! Turns raw email into clean Markdown for LLMs.
 //!
-//! langmail parses a MIME message (RFC 5322 / `.eml` bytes) or a Gmail API
-//! message, converts HTML to Markdown and strips quoted replies and
-//! signatures. Headers, threading and the signature come back as structured
-//! fields of a [`ProcessedEmail`].
+//! langmail parses MIME messages (RFC 5322 / EML) or Gmail API responses,
+//! converts HTML bodies to Markdown, and strips quoted replies, signatures and
+//! excess whitespace. Headers, threading and the signature come back as
+//! structured fields of a [`ProcessedEmail`], which
+//! [`ProcessedEmail::to_llm_context`] renders into a compact string for a
+//! prompt.
 //!
-//! The core calls:
+//! # Example
 //!
-//! - [`preprocess`] parses raw email bytes; [`preprocess_with_options`]
-//!   takes [`PreprocessOptions`].
-//! - [`adapters::preprocess_gmail`] takes a Gmail API `users.messages.get`
-//!   response (`format: "full"`) as JSON;
-//!   [`adapters::preprocess_gmail_with_options`] takes options too.
-//! - [`ProcessedEmail::to_llm_context`] renders the result as a compact
-//!   block for a prompt; [`ProcessedEmail::to_llm_context_with_options`]
-//!   can append the quoted thread history.
+//! This raw email loses its quote and its signature on the way to the LLM:
 //!
 //! ```
-//! let raw = b"From: Bob <bob@example.com>\r\n\
-//! To: Alice <alice@example.com>\r\n\
-//! Subject: Launch date\r\n\
-//! \r\n\
-//! Friday works.\r\n";
+//! let raw = b"From: Bob <bob@example.com>
+//! To: Alice <alice@example.com>
+//! Subject: Re: Launch date
+//! Date: Mon, 15 Jan 2024 10:30:00 +0000
+//! Content-Type: text/html; charset=utf-8
 //!
-//! let email = langmail::preprocess(raw)?;
+//! <p>Friday works. I'll send the <b>release notes</b> tonight.</p>
+//! <p>-- <br>Bob</p>
+//! <div class=\"gmail_quote\">On Mon, Jan 15, 2024, Alice wrote:
+//! <blockquote>Can we ship this week?</blockquote></div>
+//! ";
+//!
+//! let email = langmail::preprocess(raw).unwrap();
+//!
 //! assert_eq!(
 //!     email.to_llm_context(),
-//!     "FROM: Bob <bob@example.com>\n\
-//!      TO: Alice <alice@example.com>\n\
-//!      SUBJECT: Launch date\n\
-//!      CONTENT:\n\
-//!      Friday works."
+//!     "FROM: Bob <bob@example.com>
+//! TO: Alice <alice@example.com>
+//! SUBJECT: Re: Launch date
+//! DATE: 2024-01-15T10:30:00Z
+//! CONTENT:
+//! Friday works. I'll send the **release notes** tonight."
 //! );
-//! # Ok::<(), langmail::LangmailError>(())
 //! ```
+//!
+//! # Entry points
+//!
+//! - [`preprocess`] takes raw email bytes; [`preprocess_with_options`] takes
+//!   [`PreprocessOptions`] as well.
+//! - [`adapters::preprocess_gmail`] takes a Gmail API `users.messages.get`
+//!   response (`format: "full"`) as JSON and returns the same
+//!   [`ProcessedEmail`]; [`adapters::preprocess_gmail_with_options`] takes
+//!   options too.
+//! - [`ProcessedEmail::to_llm_context`] renders the result for a prompt;
+//!   [`ProcessedEmail::to_llm_context_with_options`] picks a
+//!   [`RenderMode`].
 //!
 //! The same pipeline ships for Node.js (`npm install langmail`) and Python
 //! (`pip install langmail`). Guides and the API in all three languages:
 //! <https://docs.langmail.me/library>.
+
+#![warn(missing_docs)]
 
 pub mod adapters;
 mod cta;
