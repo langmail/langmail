@@ -122,7 +122,7 @@ Requires **stable Rust**.
 pip install langmail
 ```
 
-Requires **Python 3.9+**.
+Requires **Python 3.10+**.
 
 Prebuilt native binaries ship with the Node.js and Python packages — no Rust toolchain needed at install time.
 

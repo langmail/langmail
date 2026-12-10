@@ -136,9 +136,9 @@ Reproduce it with `bench/run.sh` from a clone ([`bench/README.md`](https://githu
 pip install langmail
 ```
 
-Requires **Python 3.9 or later**.
+Requires **Python 3.10 or later**.
 
-Prebuilt wheels for Linux glibc and musl/Alpine (x64, arm64), macOS (x64, arm64), and Windows (x64, arm64). One wheel per platform covers every CPython from 3.9 on, so no Rust toolchain is needed.
+Prebuilt wheels for Linux glibc and musl/Alpine (x64, arm64), macOS (x64, arm64), and Windows (x64, arm64). One wheel per platform covers every CPython from 3.10 on, so no Rust toolchain is needed.
 
 ## Usage
 
