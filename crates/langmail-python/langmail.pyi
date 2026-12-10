@@ -1,6 +1,51 @@
-"""Email preprocessing for LLMs."""
+# Type stub for the native `langmail` module. The docstrings are copies of
+# the Rust `///` docs in `src/lib.rs`, so editors show them on hover.
+# `tests/test_stubs.py` fails when a name, signature, default or docstring
+# here differs from the built module; `tests/test_stub.py` runs
+# `mypy.stubtest` against it.
+
+"""Turns raw email into clean Markdown for LLMs.
+
+Parses a MIME message or a Gmail API message, converts HTML to Markdown
+and strips quoted replies and signatures. Headers, threading and the
+signature come back as fields of a `ProcessedEmail`.
+
+Core calls:
+    preprocess(raw: bytes) -> ProcessedEmail
+    preprocess_string(raw: str) -> ProcessedEmail
+    preprocess_with_options(raw: bytes, options: PreprocessOptions) -> ProcessedEmail
+    preprocess_gmail(msg_json: str, options=None) -> ProcessedEmail
+    to_llm_context(email: ProcessedEmail) -> str
+    to_llm_context_with_options(email: ProcessedEmail, options: LlmContextOptions) -> str
+
+Example:
+    >>> import langmail
+    >>> with open("message.eml", "rb") as f:
+    ...     email = langmail.preprocess(f.read())
+    >>> print(langmail.to_llm_context(email))
+
+Parse failures raise `ParseError` (a `ValueError`). Guides and the full
+API: https://docs.langmail.me/library
+"""
 
 from typing import ClassVar, Optional, final
+
+__all__ = [
+    "Address",
+    "CallToAction",
+    "LlmContextOptions",
+    "ParseError",
+    "PreprocessOptions",
+    "ProcessedEmail",
+    "RenderMode",
+    "ThreadMessage",
+    "preprocess",
+    "preprocess_gmail",
+    "preprocess_string",
+    "preprocess_with_options",
+    "to_llm_context",
+    "to_llm_context_with_options",
+]
 
 @final
 class CallToAction:
@@ -49,9 +94,7 @@ class RenderMode:
     """Strip all quoted content — only the latest message is rendered."""
     ThreadHistory: ClassVar[RenderMode]
     """Render quoted replies as a chronological transcript below the main content."""
-
     __hash__: ClassVar[None]  # type: ignore[assignment]
-
     def __int__(self) -> int: ...
 
 @final
@@ -60,8 +103,7 @@ class LlmContextOptions:
 
     render_mode: RenderMode
     """How to render the email body. Default: RenderMode.LatestOnly."""
-
-    def __init__(self, render_mode: RenderMode = ...) -> None: ...
+    def __new__(cls, render_mode: RenderMode = ...) -> LlmContextOptions: ...
 
 @final
 class ProcessedEmail:
@@ -120,16 +162,19 @@ class PreprocessOptions:
     strip_quotes: bool
     """Whether to strip quoted reply content. Default: True."""
     strip_signature: bool
-    """Whether to strip email signatures. Default: True."""
+    """Whether to strip email signatures and trailing footer boilerplate
+    (unsubscribe / preference links, "You are receiving this because…",
+    the sender's postal address and copyright line). The signature is
+    returned in `signature`; the footer is dropped. Default: True.
+    """
     max_body_length: int
     """Maximum body length in characters. 0 = no limit. Default: 0."""
-
-    def __init__(
-        self,
+    def __new__(
+        cls,
         strip_quotes: bool = True,
         strip_signature: bool = True,
         max_body_length: int = 0,
-    ) -> None: ...
+    ) -> PreprocessOptions: ...
 
 class ParseError(ValueError):
     """Raised when an email or a Gmail API message cannot be parsed."""
@@ -138,18 +183,39 @@ def preprocess(raw: bytes) -> ProcessedEmail:
     """Preprocess a raw email into an LLM-ready structure.
 
     Accepts raw email bytes (RFC 5322 / EML format) and returns a structured
-    object with clean body text and metadata.
+    object with clean body text and metadata. HTML text the reader cannot see
+    (`display:none`, `font-size:0`, white on white, …) is dropped.
     """
-
 def preprocess_string(raw: str) -> ProcessedEmail:
     """Preprocess a raw email string (convenience wrapper).
 
     Same as `preprocess` but accepts a string instead of bytes.
     """
-
 def preprocess_with_options(raw: bytes, options: PreprocessOptions) -> ProcessedEmail:
-    """Preprocess a raw email with custom options."""
+    """Preprocess a raw email with custom options.
 
+    Like `preprocess`, but `options` controls what is stripped and how long
+    the body may get.
+
+    Args:
+        raw: The raw email as bytes (RFC 5322 / `.eml`).
+        options: A `PreprocessOptions`, e.g.
+            `PreprocessOptions(strip_quotes=False, max_body_length=4000)`.
+
+    Returns:
+        A `ProcessedEmail`. Pass it to `to_llm_context` for a prompt.
+
+    Raises:
+        ParseError: If `raw` cannot be parsed as an email message.
+
+    Example:
+        >>> import langmail
+        >>> with open("message.eml", "rb") as f:
+        ...     raw = f.read()
+        >>> opts = langmail.PreprocessOptions(strip_quotes=False, max_body_length=4000)
+        >>> email = langmail.preprocess_with_options(raw, opts)
+        >>> print(langmail.to_llm_context(email))
+    """
 def preprocess_gmail(
     msg_json: str, options: Optional[PreprocessOptions] = None
 ) -> ProcessedEmail:
@@ -166,17 +232,13 @@ def preprocess_gmail(
     attachment (Gmail returned `body.attachmentId`) — in that case, fetch the
     body with `users.messages.attachments.get` and inline the decoded content.
     """
-
 def to_llm_context(email: ProcessedEmail) -> str:
     """Format a preprocessed email as an LLM-ready context string.
 
     Takes a `ProcessedEmail` and returns a deterministic plain-text
     representation with header lines followed by a CONTENT section.
     """
-
-def to_llm_context_with_options(
-    email: ProcessedEmail, options: LlmContextOptions
-) -> str:
+def to_llm_context_with_options(email: ProcessedEmail, options: LlmContextOptions) -> str:
     """Format a preprocessed email as an LLM-ready context string with options.
 
     Same as `to_llm_context` but accepts options to control rendering, e.g.

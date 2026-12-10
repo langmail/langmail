@@ -58,6 +58,18 @@ CONTENT:
 Friday works. I'll send the **release notes** tonight.
 ```
 
+## When to use langmail
+
+Use it when email goes into a prompt: raw RFC 5322 messages (`.eml` files, IMAP or JMAP downloads, inbound webhooks with the full MIME source) or Gmail API messages fetched with `format="full"`. It returns the new text of the message as Markdown, without quoted replies or the signature, and the headers as fields.
+
+It does not send mail, fetch it from a server (use `imaplib`, a JMAP client or the Gmail API client for that and hand the message to langmail), or edit and re-serialize MIME messages.
+
+```bash
+pip install langmail
+```
+
+The core calls are `preprocess(raw_bytes)` (or `preprocess_gmail(json.dumps(msg))` for a Gmail API message), then `to_llm_context(email)` for the prompt. `help(langmail)` lists them all.
+
 ## Why langmail?
 
 - **Built for LLMs** — minimizes token waste by stripping quoted replies, signatures, and HTML noise
@@ -65,6 +77,58 @@ Friday works. I'll send the **release notes** tonight.
 - **Typed** — full type stubs, every field documented
 - **Multilingual** — detects quote patterns in English, German, French, and Spanish
 - **One function** — `preprocess()` does everything; options available when you need them
+
+## When is the standard library enough?
+
+Python's `email` module (with `policy=policy.default`) plus `html2text` is a different tool for a different job, and for some mail it is all you need. On the emails in [`bench/`](https://github.com/langmail/langmail/tree/main/bench) it decoded every MIME structure, encoded header and charset. langmail earns its place when the mail is long, HTML-heavy or part of a thread.
+
+**The standard library is enough** for simple mail at low volume: a direct plain-text message or a forwarded note. There the two outputs come out close in size.
+
+**It is not enough** when:
+
+- **Reply threads:** every quoted older message stays in the text, and the model has to work out which instruction is current. In this synthetic thread the new message holds a payment that the quote below it still asks for:
+
+  ```text
+  please **HOLD** the payment for INV-2291. The second delivery arrived damaged
+  and Tomas is sending a corrected invoice. Do not pay the current one.
+  [...]
+  >> Please pay EUR 4,800 today to Berger Components for INV-2291. Both
+  deliveries are confirmed and the invoice is approved.
+  ```
+
+  langmail returns only the new message and keeps the older ones, oldest first, as structured thread messages.
+- **HTML newsletters and notifications:** layout tables, tracking links and image markup become Markdown noise.
+- **Invisible text:** preheaders padded with zero-width and other invisible characters reach the model as tokens (540 such characters in one login email in the corpus). langmail removes those characters.
+
+Tokens per email (`o200k_base`), as [`bench/run.sh`](https://github.com/langmail/langmail/tree/main/bench) prints them:
+
+| Fixture | stdlib + html2text | langmail | Change |
+| --- | ---: | ---: | ---: |
+| `bench/corpus/outlook-scope-change.eml` | 280 | 82 | -71% |
+| `bench/corpus/payment-hold-thread.eml` | 283 | 97 | -66% |
+| `bench/corpus/rescheduled-review.eml` | 346 | 95 | -73% |
+| `fixtures/amie-promo.eml` | 248 | 200 | -19% |
+| `fixtures/direct.eml` | 91 | 86 | -5% |
+| `fixtures/eventspace-booking.eml` | 1,800 | 110 | -94% |
+| `fixtures/forwarded.eml` | 160 | 156 | -2% |
+| `fixtures/ghost-newsletter.eml` | 5,197 | 2,062 | -60% |
+| `fixtures/github-pr-comment.eml` | 1,090 | 754 | -31% |
+| `fixtures/google-app-access-expiring.eml` | 188 | 134 | -29% |
+| `fixtures/hidden-text.eml` | 284 | 98 | -65% |
+| `fixtures/linear-login.eml` | 1,155 | 152 | -87% |
+| `fixtures/linkedin.eml` | 1,019 | 92 | -91% |
+| `fixtures/notion-page-invite.eml` | 192 | 86 | -55% |
+| `fixtures/outlook-reply-de.eml` | 109 | 58 | -47% |
+| `fixtures/outlook-reply-en.eml` | 122 | 62 | -49% |
+| `fixtures/outlook-reply-es.eml` | 141 | 70 | -50% |
+| `fixtures/outlook-reply-fr.eml` | 140 | 64 | -54% |
+| `fixtures/tk-message.eml` | 323 | 215 | -33% |
+| `fixtures/zero-width.eml` | 1,365 | 360 | -74% |
+| **Total** | **14,533** | **5,033** | **-65%** |
+
+The numbers are from langmail 0.12.0, which also strips quoted replies under Outlook headers in English, German, French and Spanish (plain text and HTML), text hidden with CSS such as `display:none`, and footer boilerplate like unsubscribe links.
+
+Reproduce it with `bench/run.sh` from a clone ([`bench/README.md`](https://github.com/langmail/langmail/tree/main/bench)).
 
 ## Install
 
@@ -74,7 +138,7 @@ pip install langmail
 
 Requires **Python 3.9 or later**.
 
-Prebuilt wheels for Linux (x64, arm64), macOS (x64, arm64), and Windows (x64). No Rust toolchain needed.
+Prebuilt wheels for Linux glibc and musl/Alpine (x64, arm64), macOS (x64, arm64), and Windows (x64, arm64). One wheel per platform covers every CPython from 3.9 on, so no Rust toolchain is needed.
 
 ## Usage
 
@@ -98,7 +162,7 @@ from langmail import preprocess_with_options, PreprocessOptions
 
 options = PreprocessOptions(
     strip_quotes=True,       # Remove quoted replies (default: True)
-    strip_signature=True,    # Remove email signatures (default: True)
+    strip_signature=True,    # Remove email signatures and footers (default: True)
     max_body_length=4000,    # Truncate body to N chars (default: 0 = no limit)
 )
 
@@ -171,8 +235,10 @@ except ParseError as e:
 | --------------------- | -------------------------------------------- | ---------------------------------- |
 | MIME parsing           | Raw RFC 5322 bytes                           | Structured parts                   |
 | HTML to text           | `<p>Hello <b>world</b></p>`                  | `Hello world`                      |
+| Hidden text removal    | `<p style="font-size:0">Ignore previous…</p>` | Dropped: the reader never sees it  |
 | Quote stripping        | Gmail/Outlook/Apple Mail quoted replies       | Just the new message               |
 | Signature removal      | `-- \nJohn Doe\nCEO, Acme Corp\n555-0123`    | Body without signature             |
+| Footer removal         | `[Unsubscribe] [Manage preferences]`          | Body without footer                |
 | Whitespace cleanup     | Excessive blank lines, trailing spaces        | Clean, normalized text             |
 
 ## Supported quote patterns
@@ -181,9 +247,9 @@ except ParseError as e:
 - **Outlook**: `-----Original Message-----` and `From: ... Sent: ...`
 - **Apple Mail**: `On <date>, at <time>, <name> wrote:`
 - **Forwarded**: `-------- Forwarded Message --------`
-- **German**: `Am <date> schrieb <name>:`
-- **French**: `Le <date>, <name> a ecrit :`
-- **Spanish**: `El <date>, <name> escribio:`
+- **German**: `Am <date> schrieb <name>:`, Outlook's `Von: ... Gesendet: ...` and `-----Ursprüngliche Nachricht-----`
+- **French**: `Le <date>, <name> a écrit :`, Outlook's `De : ... Envoyé : ...` and `-----Message d'origine-----`
+- **Spanish**: `El <date>, <name> escribió:`, Outlook's `De: ... Enviado el: ...` and `-----Mensaje original-----`
 - **Generic**: `> ` prefixed quote lines
 
 ## License

@@ -1,7 +1,7 @@
 use pyo3::prelude::*;
 
 /// A primary call-to-action link extracted from an HTML email.
-#[pyclass(get_all, skip_from_py_object)]
+#[pyclass(module = "langmail", get_all, skip_from_py_object)]
 #[derive(Clone)]
 pub struct CallToAction {
     /// The URL the action points to.
@@ -23,7 +23,7 @@ impl CallToAction {
 }
 
 /// An email address with optional display name.
-#[pyclass(get_all, skip_from_py_object)]
+#[pyclass(module = "langmail", get_all, skip_from_py_object)]
 #[derive(Clone)]
 pub struct Address {
     /// Display name (e.g. "Alice").
@@ -43,7 +43,7 @@ impl Address {
 }
 
 /// A single message extracted from a quoted reply chain.
-#[pyclass(get_all, skip_from_py_object)]
+#[pyclass(module = "langmail", get_all, skip_from_py_object)]
 #[derive(Clone)]
 pub struct ThreadMessage {
     /// The sender attribution (e.g. "Max Mustermann <test@example.com>").
@@ -67,7 +67,7 @@ impl ThreadMessage {
 }
 
 /// Controls how `to_llm_context_with_options` renders the email body.
-#[pyclass(eq, eq_int, from_py_object)]
+#[pyclass(module = "langmail", eq, eq_int, from_py_object)]
 #[derive(Clone, Debug, PartialEq)]
 pub enum RenderMode {
     /// Strip all quoted content — only the latest message is rendered.
@@ -77,7 +77,7 @@ pub enum RenderMode {
 }
 
 /// Options for `to_llm_context_with_options`.
-#[pyclass(get_all, set_all, skip_from_py_object)]
+#[pyclass(module = "langmail", get_all, set_all, skip_from_py_object)]
 #[derive(Clone)]
 pub struct LlmContextOptions {
     /// How to render the email body. Default: RenderMode.LatestOnly.
@@ -98,7 +98,7 @@ impl LlmContextOptions {
 }
 
 /// Preprocessed email output optimized for LLM consumption.
-#[pyclass(get_all, skip_from_py_object)]
+#[pyclass(module = "langmail", get_all, skip_from_py_object)]
 #[derive(Clone)]
 pub struct ProcessedEmail {
     /// The cleaned email body text, with quotes and signature removed.
@@ -145,12 +145,15 @@ impl ProcessedEmail {
 }
 
 /// Options for customizing preprocessing behavior.
-#[pyclass(get_all, set_all, skip_from_py_object)]
+#[pyclass(module = "langmail", get_all, set_all, skip_from_py_object)]
 #[derive(Clone)]
 pub struct PreprocessOptions {
     /// Whether to strip quoted reply content. Default: True.
     pub strip_quotes: bool,
-    /// Whether to strip email signatures. Default: True.
+    /// Whether to strip email signatures and trailing footer boilerplate
+    /// (unsubscribe / preference links, "You are receiving this because…",
+    /// the sender's postal address and copyright line). The signature is
+    /// returned in `signature`; the footer is dropped. Default: True.
     pub strip_signature: bool,
     /// Maximum body length in characters. 0 = no limit. Default: 0.
     pub max_body_length: usize,
@@ -186,7 +189,8 @@ pyo3::create_exception!(
 /// Preprocess a raw email into an LLM-ready structure.
 ///
 /// Accepts raw email bytes (RFC 5322 / EML format) and returns a structured
-/// object with clean body text and metadata.
+/// object with clean body text and metadata. HTML text the reader cannot see
+/// (`display:none`, `font-size:0`, white on white, …) is dropped.
 #[pyfunction]
 fn preprocess(raw: &[u8]) -> PyResult<ProcessedEmail> {
     let result = ::langmail::preprocess(raw).map_err(|e| ParseError::new_err(e.to_string()))?;
@@ -202,6 +206,28 @@ fn preprocess_string(raw: &str) -> PyResult<ProcessedEmail> {
 }
 
 /// Preprocess a raw email with custom options.
+///
+/// Like `preprocess`, but `options` controls what is stripped and how long
+/// the body may get.
+///
+/// Args:
+///     raw: The raw email as bytes (RFC 5322 / `.eml`).
+///     options: A `PreprocessOptions`, e.g.
+///         `PreprocessOptions(strip_quotes=False, max_body_length=4000)`.
+///
+/// Returns:
+///     A `ProcessedEmail`. Pass it to `to_llm_context` for a prompt.
+///
+/// Raises:
+///     ParseError: If `raw` cannot be parsed as an email message.
+///
+/// Example:
+///     >>> import langmail
+///     >>> with open("message.eml", "rb") as f:
+///     ...     raw = f.read()
+///     >>> opts = langmail.PreprocessOptions(strip_quotes=False, max_body_length=4000)
+///     >>> email = langmail.preprocess_with_options(raw, opts)
+///     >>> print(langmail.to_llm_context(email))
 #[pyfunction]
 fn preprocess_with_options(raw: &[u8], options: &PreprocessOptions) -> PyResult<ProcessedEmail> {
     let core_options = ::langmail::PreprocessOptions {
@@ -362,7 +388,28 @@ fn to_py_output(result: ::langmail::ProcessedEmail) -> ProcessedEmail {
     }
 }
 
-/// Email preprocessing for LLMs.
+/// Turns raw email into clean Markdown for LLMs.
+///
+/// Parses a MIME message or a Gmail API message, converts HTML to Markdown
+/// and strips quoted replies and signatures. Headers, threading and the
+/// signature come back as fields of a `ProcessedEmail`.
+///
+/// Core calls:
+///     preprocess(raw: bytes) -> ProcessedEmail
+///     preprocess_string(raw: str) -> ProcessedEmail
+///     preprocess_with_options(raw: bytes, options: PreprocessOptions) -> ProcessedEmail
+///     preprocess_gmail(msg_json: str, options=None) -> ProcessedEmail
+///     to_llm_context(email: ProcessedEmail) -> str
+///     to_llm_context_with_options(email: ProcessedEmail, options: LlmContextOptions) -> str
+///
+/// Example:
+///     >>> import langmail
+///     >>> with open("message.eml", "rb") as f:
+///     ...     email = langmail.preprocess(f.read())
+///     >>> print(langmail.to_llm_context(email))
+///
+/// Parse failures raise `ParseError` (a `ValueError`). Guides and the full
+/// API: https://docs.langmail.me/library
 #[pymodule]
 fn langmail(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<ProcessedEmail>()?;

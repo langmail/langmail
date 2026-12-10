@@ -96,6 +96,15 @@ def test_stub_declares_exactly_the_exported_names():
     assert set(STUB_CLASSES) | set(STUB_FUNCTIONS) == RUNTIME_NAMES
 
 
+def test_stub_all_lists_the_exported_names():
+    stub_all = next(
+        ast.literal_eval(n.value)
+        for n in STUB.body
+        if isinstance(n, ast.Assign) and [ast.unparse(t) for t in n.targets] == ["__all__"]
+    )
+    assert sorted(stub_all) == sorted(RUNTIME_NAMES)
+
+
 @pytest.mark.parametrize("name", sorted(STUB_FUNCTIONS))
 def test_function_matches(name):
     func = getattr(langmail, name)
@@ -115,13 +124,19 @@ def test_class_matches(name):
     ]
 
     init = next(
-        (n for n in stub.body if isinstance(n, ast.FunctionDef) and n.name == "__init__"),
+        (
+            n
+            for n in stub.body
+            if isinstance(n, ast.FunctionDef) and n.name in ("__init__", "__new__")
+        ),
         None,
     )
     if issubclass(cls, BaseException):
         assert init is None
     elif init is None:
-        assert runtime_params(cls) == []
+        # No constructor in the stub: the runtime refuses to build one too.
+        with pytest.raises(TypeError):
+            cls()
     else:
         assert stub_params(init)[1:] == runtime_params(cls)
 

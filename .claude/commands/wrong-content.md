@@ -1,4 +1,4 @@
-Look at the uncommitted email message in the `/crates/langmail/tests/fixtures` folder.
+Look at the uncommitted email message in the `fixtures/` folder.
 
 It's content doesn't get extracted correctly. The part before the quoted text which says
 "<Somebdoy> wrote on <date>:"
