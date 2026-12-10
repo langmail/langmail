@@ -144,7 +144,7 @@ jobs:
             .optionalDependencies |= with_entries(.value = $v)
           ' "$PKG" > "${PKG}.tmp" && mv "${PKG}.tmp" "$PKG"
 
-      - name: Regenerate Node.js bindings index
+      - name: Regenerate the Node.js binding loader
         working-directory: packages/langmail
         run: |
           npm install --no-audit --no-fund
@@ -163,7 +163,7 @@ jobs:
           BRANCH="release/v${NEXT_VERSION}"
 
           git checkout -b "$BRANCH"
-          git add Cargo.toml packages/langmail/package.json packages/langmail/package-lock.json packages/langmail/index.js packages/langmail/index.d.ts crates/langmail-python/pyproject.toml CHANGELOG.md
+          git add Cargo.toml packages/langmail/package.json packages/langmail/package-lock.json packages/langmail/index.js packages/langmail/index.d.ts packages/langmail/native.js packages/langmail/native.d.ts crates/langmail-python/pyproject.toml CHANGELOG.md
           git commit -m "chore: release v${NEXT_VERSION}"
           git push origin "$BRANCH"
 
