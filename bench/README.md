@@ -37,7 +37,8 @@ bench/run.sh --show payment-hold-thread
 ## Corpus
 
 `fixtures/*.eml` are the anonymized emails the library's tests use
-(newsletters, login and notification mail, a German reply thread).
+(newsletters, login and notification mail, a German reply thread, Outlook
+replies in four languages, mail with hidden text).
 `bench/corpus/*.eml` adds synthetic reply threads, with invented names and
 reserved `.example` domains:
 
@@ -46,5 +47,4 @@ reserved `.example` domains:
 - `rescheduled-review.eml`: plain-text `>`-quoted chain, the new message moves
   a meeting the quotes still schedule.
 - `outlook-scope-change.eml`: Outlook HTML reply (`From:`/`Sent:` headers),
-  the new message cuts a scope the quote still lists. langmail does not strip
-  this quote yet (https://github.com/langmail/langmail/issues/78).
+  the new message cuts a scope the quote still lists.
