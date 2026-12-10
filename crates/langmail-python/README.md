@@ -90,7 +90,24 @@ Python's `email` module (with `policy=policy.default`) plus `html2text` is a dif
 
 Tokens per email (`o200k_base`), as [`bench/run.sh`](https://github.com/langmail/langmail/tree/main/bench) prints them:
 
-<!-- TODO(#68): paste the table bench/run.sh prints here before merge -->
+| Fixture | stdlib + html2text | langmail | Change |
+| --- | ---: | ---: | ---: |
+| `fixtures/amie-promo.eml` | 248 | 200 | -19% |
+| `fixtures/direct.eml` | 91 | 86 | -5% |
+| `fixtures/eventspace-booking.eml` | 1,800 | 110 | -94% |
+| `fixtures/forwarded.eml` | 160 | 156 | -2% |
+| `fixtures/ghost-newsletter.eml` | 5,197 | 2,210 | -57% |
+| `fixtures/github-pr-comment.eml` | 1,090 | 803 | -26% |
+| `fixtures/google-app-access-expiring.eml` | 188 | 172 | -9% |
+| `fixtures/linear-login.eml` | 1,155 | 167 | -86% |
+| `fixtures/linkedin.eml` | 1,019 | 191 | -81% |
+| `fixtures/notion-page-invite.eml` | 192 | 115 | -40% |
+| `bench/corpus/outlook-scope-change.eml` | 280 | 265 | -5% |
+| `bench/corpus/payment-hold-thread.eml` | 283 | 97 | -66% |
+| `bench/corpus/rescheduled-review.eml` | 346 | 95 | -73% |
+| `fixtures/tk-message.eml` | 323 | 215 | -33% |
+| `fixtures/zero-width.eml` | 1,365 | 367 | -73% |
+| **Total** | **13,737** | **5,249** | **-62%** |
 
 What langmail does not clean yet: quoted replies under non-English Outlook headers ([#64](https://github.com/langmail/langmail/issues/64)) and in English Outlook HTML replies ([#78](https://github.com/langmail/langmail/issues/78), `outlook-scope-change.eml` in the table), text hidden with CSS such as `display:none` ([#65](https://github.com/langmail/langmail/issues/65)), and footer boilerplate like unsubscribe links ([#66](https://github.com/langmail/langmail/issues/66)). Where the emails in the table contain them, langmail saves less.
 
