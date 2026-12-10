@@ -234,7 +234,11 @@ pub struct PreprocessOptions {
     #[serde(default = "default_true")]
     pub strip_quotes: bool,
 
-    /// Whether to strip email signatures. Default: true.
+    /// Whether to strip email signatures and trailing footer boilerplate
+    /// (unsubscribe / preference links, "You are receiving this because…",
+    /// the sender's postal address and copyright line). The signature is
+    /// returned in [`ProcessedEmail::signature`]; the footer is dropped.
+    /// Default: true.
     #[serde(default = "default_true")]
     pub strip_signature: bool,
 
