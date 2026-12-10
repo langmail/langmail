@@ -49,6 +49,7 @@
 		"build:debug": "napi build --platform --js native.js --dts native.d.ts --manifest-path ../../crates/langmail-node/Cargo.toml --output-dir .",
 		"version": "napi version",
 		"prepublishOnly": "napi version",
+		"prepack": "node -e \"require('fs').copyFileSync('../../README.md', 'README.md')\"",
 		"test": "node --test"
 	},
 	"devDependencies": {
