@@ -1,6 +1,11 @@
 # Changelog
 
 All notable changes to this project will be automatically documented in this file.
+## [0.11.4] - 2026-12-10
+
+### Bug Fixes
+
+- Strip trailing footer boilerplate from the body (#88)([a4c40b5](https://github.com/langmail/langmail/commit/a4c40b5f0dbb25f1084f4ac5ab77828568292575))
 ## [0.11.3] - 2026-12-09
 
 ### Bug Fixes
