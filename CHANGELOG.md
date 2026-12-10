@@ -1,6 +1,11 @@
 # Changelog
 
 All notable changes to this project will be automatically documented in this file.
+## [0.12.2] - 2026-12-10
+
+### Bug Fixes
+
+- **python**: Ship type stubs and a py.typed marker (#81)([1e5ecb1](https://github.com/langmail/langmail/commit/1e5ecb196d4eb18299375bf6c7e2934ede188b09))
 ## [0.12.1] - 2026-12-10
 
 ### Bug Fixes
