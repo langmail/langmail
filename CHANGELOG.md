@@ -1,6 +1,13 @@
 # Changelog
 
 All notable changes to this project will be automatically documented in this file.
+## [0.13.0] - 2026-12-10
+
+### Features
+
+- Add a links option that keeps link targets inline (#109)([859c7d5](https://github.com/langmail/langmail/commit/859c7d56d2cb35f9ec623473f47194c101094462))
+- Drop Node.js 18 and 20, which have reached end of life (#106)([9da95fc](https://github.com/langmail/langmail/commit/9da95fc0f0a5bfbbc60c6593d6da2e7f57c09b2e))
+- **python**: Drop Python 3.9 and add PyPI classifiers (#105)([b0c3a46](https://github.com/langmail/langmail/commit/b0c3a465fdc78a7d4cfed792dc72973247130df1))
 ## [0.12.2] - 2026-12-10
 
 ### Bug Fixes
