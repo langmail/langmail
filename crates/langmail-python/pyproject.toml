@@ -4,7 +4,7 @@ build-backend = "maturin"
 
 [project]
 name = "langmail"
-version = "0.13.0"
+version = "0.14.0"
 description = "Turns raw email into clean Markdown for LLMs, in Rust with Node.js and Python bindings."
 requires-python = ">=3.10"
 license = "MIT OR Apache-2.0"

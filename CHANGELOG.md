@@ -1,6 +1,11 @@
 # Changelog
 
 All notable changes to this project will be automatically documented in this file.
+## [0.14.0] - 2026-12-10
+
+### Features
+
+- Declare Rust 1.88 as the langmail crate's MSRV (#107)([57e32f2](https://github.com/langmail/langmail/commit/57e32f211550154612b098a193f0f181c373fac5))
 ## [0.13.0] - 2026-12-10
 
 ### Features
