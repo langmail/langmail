@@ -138,6 +138,8 @@ pip install langmail
 
 Requires **Python 3.10 or later**.
 
+Which Python versions stay supported, and what may change between releases: [Stability](https://github.com/langmail/langmail#stability).
+
 Prebuilt wheels for Linux glibc and musl/Alpine (x64, arm64), macOS (x64, arm64), and Windows (x64, arm64). One wheel per platform covers every CPython from 3.10 on, so no Rust toolchain is needed.
 
 ## Usage

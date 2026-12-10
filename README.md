@@ -115,7 +115,7 @@ Requires **Node.js 22+**.
 cargo add langmail
 ```
 
-Requires **stable Rust**.
+Requires the Rust version the crate declares as `rust-version` (shown on [crates.io](https://crates.io/crates/langmail)) or newer; see [Stability](#stability).
 
 ### Python
 
@@ -321,6 +321,17 @@ Reproduce it with `bench/run.sh` from a clone ([`bench/README.md`](https://githu
 langmail uses [mail-parser](https://github.com/stalwartlabs/mail-parser) under the hood — a zero-copy Rust MIME parser. The preprocessing pipeline adds minimal overhead on top of the parse step.
 
 Typical throughput on a modern machine: **10,000+ emails/second** for plain text messages.
+
+## Stability
+
+langmail follows [semantic versioning](https://semver.org/) as if it were already 1.0: a breaking change is always a major release, before 1.0 and after it. [RELEASING.md](https://github.com/langmail/langmail/blob/main/RELEASING.md) says how each kind of change maps to a version.
+
+- **Covered:** the API in Rust, TypeScript and Python: the functions, their options, and the fields of `ProcessedEmail` and what they mean. A change that breaks any of it is a major release.
+- **Not covered:** the text `to_llm_context` produces and what the cleaner strips from a body. Both may change in a minor or patch release, and the [CHANGELOG](https://github.com/langmail/langmail/blob/main/CHANGELOG.md) lists each such change.
+- **Python and Node.js:** every version that has not reached end of life upstream ([Python](https://devguide.python.org/versions/), [Node.js](https://nodejs.org/en/about/previous-releases)) is supported. An end-of-life version is dropped in a minor release and named in the CHANGELOG.
+- **Rust:** the minimum supported Rust version is the `rust-version` the crate declares, shown on [crates.io](https://crates.io/crates/langmail). It is raised in a minor or patch release when a dependency needs a newer toolchain, and the CHANGELOG names it.
+
+To report a vulnerability, see [SECURITY.md](https://github.com/langmail/langmail/blob/main/SECURITY.md).
 
 ## Contributing
 
