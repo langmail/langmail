@@ -56,18 +56,20 @@ static QUOTE_HEADERS: Lazy<Vec<Regex>> = Lazy::new(|| {
 
 /// The reply header of New Outlook and Outlook for Mac: a "from" line directly
 /// followed by a "date" line ("Von:"/"Datum:", "De :"/"Date :", "De:"/"Fecha:"),
-/// as plain text or in bold from HTML. Gmail and Apple Mail write the same
-/// pair below their forward separator, so a match counts only when the nearest
-/// non-blank line above it is not one ([`FORWARD_SEPARATOR`]).
+/// as plain text or in bold from HTML. A match counts only when a "subject"
+/// line follows within the header ([`SUBJECT_LINE`]), which booking or travel
+/// text with "From:"/"Date:" lines lacks, and when the nearest non-blank line
+/// above it is not a forward separator ([`FORWARD_SEPARATOR`]), since Gmail and
+/// Apple Mail write the same pair below one.
 static DATE_REPLY_HEADERS: Lazy<Vec<Regex>> = Lazy::new(|| {
     [
         concat!(
             r"(?m)^[ \t]*(?:From|Von|De)[ \t\u{A0}\u{202F}]*:[ \t\u{A0}\u{202F}]+.+\n",
-            r"[ \t]*(?:Date|Datum|Fecha)[ \t\u{A0}\u{202F}]*:\s+",
+            r"[ \t]*(?:Date|Datum|Fecha)[ \t\u{A0}\u{202F}]*:[ \t\u{A0}\u{202F}]+\S",
         ),
         concat!(
             r"(?m)^[ \t]*\*\*(?:From|Von|De)[ \t\u{A0}\u{202F}]*:\*\*[ \t\u{A0}\u{202F}]+.+\n(?:[ \t\r]*\n)?",
-            r"[ \t]*\*\*(?:Date|Datum|Fecha)[ \t\u{A0}\u{202F}]*:\*\*\s+",
+            r"[ \t]*\*\*(?:Date|Datum|Fecha)[ \t\u{A0}\u{202F}]*:\*\*[ \t\u{A0}\u{202F}]+\S",
         ),
     ]
     .iter()
@@ -75,29 +77,49 @@ static DATE_REPLY_HEADERS: Lazy<Vec<Regex>> = Lazy::new(|| {
     .collect()
 });
 
-/// A line that introduces a forwarded message, in English, German, French and
-/// Spanish (Gmail's "---------- Forwarded message ---------", Apple Mail's
-/// "Begin forwarded message:").
+/// The "subject" line of a reply header, plain or bold.
+static SUBJECT_LINE: Lazy<Regex> = Lazy::new(|| {
+    Regex::new(r"^[ \t]*(?:\*\*)?(?:Subject|Betreff|Objet|Asunto)[ \t\u{A0}\u{202F}]*:")
+        .expect("valid regex")
+});
+
+/// The non-blank lines after "From:" and "Date:" that may hold the subject
+/// (Outlook writes "To:", "Cc:" and "Subject:", each possibly wrapped).
+const SUBJECT_LOOKAHEAD_LINES: usize = 8;
+
+/// A line that only introduces a forwarded message, in English, German, French
+/// and Spanish: Gmail's "---------- Forwarded message ---------" and Apple
+/// Mail's "Begin forwarded message:", as plain text or Markdown.
 static FORWARD_SEPARATOR: Lazy<Regex> = Lazy::new(|| {
     Regex::new(concat!(
-        r"(?i)forwarded message|weitergeleitete Nachricht|weitergeleiteten Nachricht|message transféré|",
-        r"message réexpédié|mensaje reenviado",
+        r"(?i)^[\s\\*_-]*(?:Begin forwarded message|Forwarded message|",
+        r"Anfang der weitergeleiteten Nachricht|Weitergeleitete Nachricht|",
+        r"Début du message réexpédié|Message transféré|",
+        r"Inicio del mensaje reenviado|Mensaje reenviado)[\s\\*_:-]*$",
     ))
     .expect("valid regex")
 });
 
 /// Where the first "From:"/"Date:" reply header starts, skipping the ones a
-/// forward separator introduces.
+/// forward separator introduces and the ones without a subject line.
 fn first_date_reply_header(body: &str) -> Option<usize> {
     DATE_REPLY_HEADERS
         .iter()
         .filter_map(|pattern| {
-            pattern
-                .find_iter(body)
-                .map(|m| m.start())
-                .find(|&start| !follows_forward_separator(&body[..start]))
+            pattern.find_iter(body).map(|m| m.start()).find(|&start| {
+                has_subject_line(&body[start..]) && !follows_forward_separator(&body[..start])
+            })
         })
         .min()
+}
+
+fn has_subject_line(header: &str) -> bool {
+    header
+        .lines()
+        .filter(|line| !line.trim().is_empty())
+        .skip(2)
+        .take(SUBJECT_LOOKAHEAD_LINES)
+        .any(|line| SUBJECT_LINE.is_match(line))
 }
 
 fn follows_forward_separator(before: &str) -> bool {
@@ -346,7 +368,7 @@ mod tests {
             let from = from.trim_end_matches(':').trim_end();
             let date = date.trim_end_matches(':').trim_end();
             for gap in ["\n", "\n\n"] {
-                let body = format!("Please ship it to Leeds.\n\n* * *\n\n**{from}:** John Sample \\<john@example.com>{gap}**{date}:** Monday\n\nPlease ship it to London.\n");
+                let body = format!("Please ship it to Leeds.\n\n* * *\n\n**{from}:** John Sample \\<john@example.com>{gap}**{date}:** Monday\n**Subject:** Delivery\n\nPlease ship it to London.\n");
                 assert_stripped(&body, "Please ship it to Leeds.", "London");
                 assert!(!strip_quotes(&body).contains("* * *"));
             }
@@ -374,8 +396,25 @@ mod tests {
     #[test]
     fn test_reply_below_forward_still_stripped() {
         // A forward is kept, but a reply header further down still cuts.
-        let body = "FYI.\n\n---------- Forwarded message ---------\nFrom: John <john@example.com>\nDate: Mon\n\nForwarded text\n\nFrom: Jane <jane@example.com>\nDate: Sun\n\nOlder reply\n";
+        let body = "FYI.\n\n---------- Forwarded message ---------\nFrom: John <john@example.com>\nDate: Mon\n\nForwarded text\n\nFrom: Jane <jane@example.com>\nDate: Sun\nSubject: Re: Delivery\n\nOlder reply\n";
         assert_stripped(body, "Forwarded text", "Older reply");
+    }
+
+    #[test]
+    fn test_from_date_without_subject_kept() {
+        for body in [
+            "Your booking is confirmed.\n\nFrom: London Heathrow (LHR)\nDate: 12 December 2026\nTo: Madrid (MAD)\n\nSeat 12A. Have a good trip.\n",
+            "Reserva confirmada.\n\nDe: Madrid\nFecha: 3 de enero\nA: Sevilla\n\nAsiento 12A.\n",
+            "New text\n\nFrom: John\nDate:\n\nSubject: the rest stays\n",
+        ] {
+            assert_eq!(strip_quotes(body), body);
+        }
+    }
+
+    #[test]
+    fn test_forward_word_in_prose_does_not_shield_reply() {
+        let body = "Thanks for the forwarded message.\nFrom: John <john@example.com>\nDate: Mon\nSubject: Delivery\n\nOld text\n";
+        assert_stripped(body, "Thanks for the forwarded message.", "Old text");
     }
 
     #[test]
