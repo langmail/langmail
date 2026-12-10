@@ -1,6 +1,11 @@
 # Changelog
 
 All notable changes to this project will be automatically documented in this file.
+## [0.12.1] - 2026-12-10
+
+### Bug Fixes
+
+- **ci**: Install release dependencies with npm install, not npm ci (#97)([f240a37](https://github.com/langmail/langmail/commit/f240a370defc8098f937484f4f408b7c8968d063))
 ## [0.12.0] - 2026-12-10
 
 ### Bug Fixes
