@@ -312,9 +312,14 @@ jobs:
         with:
           key: ${{ matrix.target }}
 
+      # Not `npm ci`: the lock file lists the platform packages
+      # (langmail-darwin-arm64, ...) at the version being released, which is
+      # not on npm yet, so it has no entries for them, and npm 11 refuses to
+      # `npm ci` from such a lock file. `npm install` skips the missing
+      # optional packages, as ci.yml and the release prep step do.
       - name: Install dependencies
         working-directory: packages/langmail
-        run: npm ci
+        run: npm install --no-audit --no-fund
 
       - name: Build native module
         if: ${{ !matrix.use-cross }}
@@ -349,9 +354,10 @@ jobs:
           node-version: "24"
           registry-url: "https://registry.npmjs.org"
 
+      # `npm install`, not `npm ci`: see "Install dependencies" in build-node-binaries.
       - name: Install dependencies
         working-directory: packages/langmail
-        run: npm ci
+        run: npm install --no-audit --no-fund
 
       - uses: actions/download-artifact@v8
         with:
