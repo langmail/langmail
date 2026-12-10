@@ -1,6 +1,11 @@
 # Changelog
 
 All notable changes to this project will be automatically documented in this file.
+## [0.14.1] - 2026-12-10
+
+### Bug Fixes
+
+- **quotes**: Strip New Outlook and Outlook for Mac reply headers (#117)([b9042ce](https://github.com/langmail/langmail/commit/b9042cebef08f7d0a03079583965fcf57ad9a285))
 ## [0.14.0] - 2026-12-10
 
 ### Features
