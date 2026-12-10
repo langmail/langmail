@@ -1,0 +1,26 @@
+From: Jane Example <jane@example.com>
+To: John Sample <john@example.com>
+Subject: Re: Delivery
+Date: Mon, 2 Dec 2026 11:02:00 +0000
+Message-ID: <outlook-mac-en-002@example.com>
+In-Reply-To: <outlook-mac-en-001@example.com>
+MIME-Version: 1.0
+Content-Type: text/html; charset="utf-8"
+Content-Transfer-Encoding: 8bit
+
+<html xmlns:o="urn:schemas-microsoft-com:office:office"><head><meta http-equiv="Content-Type" content="text/html; charset=utf-8"><meta name="Generator" content="Microsoft Word 15 (filtered medium)"><style><!-- p.MsoNormal {margin:0in; font-size:12.0pt; font-family:"Aptos",sans-serif;} --></style></head>
+<body lang="EN-US" link="#467886" vlink="#96607D"><div class="WordSection1">
+<p class="MsoNormal">Hi John,<o:p></o:p></p>
+<p class="MsoNormal"><o:p>&nbsp;</o:p></p>
+<p class="MsoNormal">Please ship the delivery to Leeds, not to London.<o:p></o:p></p>
+<p class="MsoNormal"><o:p>&nbsp;</o:p></p>
+<p class="MsoNormal">Thanks, Jane<o:p></o:p></p>
+<p class="MsoNormal"><o:p>&nbsp;</o:p></p>
+<div id="mail-editor-reference-message-container"><div class="MsoNormal" align="center" style="text-align:center"><hr size="1" width="100%" align="center"></div>
+<div style="border:none;border-top:solid #B5C4DF 1.0pt;padding:3.0pt 0in 0in 0in">
+<p class="MsoNormal" style="margin-bottom:12.0pt"><b><span style="color:black">From: </span></b><span style="color:black">John Sample &lt;john@example.com&gt;<br><b>Date: </b>Monday, December 2, 2026 at 10:15<br><b>To: </b>Jane Example &lt;jane@example.com&gt;<br><b>Subject: </b>Delivery<o:p></o:p></span></p>
+</div>
+<p class="MsoNormal">Hi Jane,<o:p></o:p></p>
+<p class="MsoNormal">Please ship the delivery to London.<o:p></o:p></p>
+<p class="MsoNormal">John<o:p></o:p></p>
+</div></div></body></html>
