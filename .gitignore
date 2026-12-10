@@ -21,6 +21,9 @@ yarn-error.log*
 lerna-debug.log*
 .pnpm-debug.log*
 
+# Copied from the root README by the npm package's prepack script
+/packages/langmail/README.md
+
 # Native bindings
 *.node
 

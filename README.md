@@ -231,7 +231,7 @@ Typical throughput on a modern machine: **10,000+ emails/second** for plain text
 
 ## Contributing
 
-Contributions welcome — see [CONTRIBUTING.md](./CONTRIBUTING.md) for the development setup, test/format/clippy workflow, and commit-message conventions.
+Contributions welcome — see [CONTRIBUTING.md](https://github.com/langmail/langmail/blob/main/CONTRIBUTING.md) for the development setup, test/format/clippy workflow, and commit-message conventions.
 
 ## License
 
