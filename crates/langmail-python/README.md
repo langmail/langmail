@@ -58,6 +58,18 @@ CONTENT:
 Friday works. I'll send the **release notes** tonight.
 ```
 
+## When to use langmail
+
+Use it when email goes into a prompt: raw RFC 5322 messages (`.eml` files, IMAP or JMAP downloads, inbound webhooks with the full MIME source) or Gmail API messages fetched with `format="full"`. It returns the new text of the message as Markdown, without quoted replies or the signature, and the headers as fields.
+
+It does not send mail, fetch it from a server (use `imaplib`, a JMAP client or the Gmail API client for that and hand the message to langmail), or edit and re-serialize MIME messages.
+
+```bash
+pip install langmail
+```
+
+The core calls are `preprocess(raw_bytes)` (or `preprocess_gmail(json.dumps(msg))` for a Gmail API message), then `to_llm_context(email)` for the prompt. `help(langmail)` lists them all.
+
 ## Why langmail?
 
 - **Built for LLMs** — minimizes token waste by stripping quoted replies, signatures, and HTML noise

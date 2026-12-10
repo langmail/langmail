@@ -71,3 +71,6 @@ Desktop.ini
 
 # Claude Code
 .claude/memory/
+
+# npm README, copied from the root README.md by `prepack`
+/packages/langmail/README.md

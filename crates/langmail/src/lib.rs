@@ -1,3 +1,44 @@
+//! Turns raw email into clean Markdown for LLMs.
+//!
+//! langmail parses a MIME message (RFC 5322 / `.eml` bytes) or a Gmail API
+//! message, converts HTML to Markdown and strips quoted replies and
+//! signatures. Headers, threading and the signature come back as structured
+//! fields of a [`ProcessedEmail`].
+//!
+//! The core calls:
+//!
+//! - [`preprocess`] parses raw email bytes; [`preprocess_with_options`]
+//!   takes [`PreprocessOptions`].
+//! - [`adapters::preprocess_gmail`] takes a Gmail API `users.messages.get`
+//!   response (`format: "full"`) as JSON;
+//!   [`adapters::preprocess_gmail_with_options`] takes options too.
+//! - [`ProcessedEmail::to_llm_context`] renders the result as a compact
+//!   block for a prompt; [`ProcessedEmail::to_llm_context_with_options`]
+//!   can append the quoted thread history.
+//!
+//! ```
+//! let raw = b"From: Bob <bob@example.com>\r\n\
+//! To: Alice <alice@example.com>\r\n\
+//! Subject: Launch date\r\n\
+//! \r\n\
+//! Friday works.\r\n";
+//!
+//! let email = langmail::preprocess(raw)?;
+//! assert_eq!(
+//!     email.to_llm_context(),
+//!     "FROM: Bob <bob@example.com>\n\
+//!      TO: Alice <alice@example.com>\n\
+//!      SUBJECT: Launch date\n\
+//!      CONTENT:\n\
+//!      Friday works."
+//! );
+//! # Ok::<(), langmail::LangmailError>(())
+//! ```
+//!
+//! The same pipeline ships for Node.js (`npm install langmail`) and Python
+//! (`pip install langmail`). Guides and the API in all three languages:
+//! <https://docs.langmail.me/library>.
+
 pub mod adapters;
 mod cta;
 mod footer;

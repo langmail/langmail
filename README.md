@@ -58,6 +58,18 @@ CONTENT:
 Friday works. I'll send the **release notes** tonight.
 ```
 
+## When to use langmail
+
+Use it when email goes into a prompt: raw RFC 5322 messages (`.eml` files, IMAP or JMAP downloads, inbound webhooks with the full MIME source) or Gmail API messages fetched with `format: "full"`. It returns the new text of the message as Markdown, without quoted replies or the signature, and the headers as fields.
+
+It does not send mail, fetch it from a server (use an IMAP, JMAP or Gmail client for that and hand the message to langmail), or edit and re-serialize MIME messages.
+
+| Language | Install | Core calls |
+| --- | --- | --- |
+| Node.js | `npm install langmail` | `preprocess(buffer)`, `preprocessGmail(msg)`, then `toLlmContext(email)` |
+| Python | `pip install langmail` | `preprocess(raw_bytes)`, `preprocess_gmail(json.dumps(msg))`, then `to_llm_context(email)` |
+| Rust | `cargo add langmail` | `langmail::preprocess(&raw)`, `langmail::adapters::preprocess_gmail(&json)`, then `email.to_llm_context()` |
+
 ## Features
 
 - **MIME parsing** — handles nested multipart messages, attachments, and encoded headers
@@ -82,7 +94,7 @@ email preprocessing library that prepares raw email content for LLM
 consumption — parsing, cleaning, and rendering it into context strings.
 
 Before writing any code, fetch the current API reference at:
-https://docs.langmail.me/llms.txt
+https://docs.langmail.me/library/llms.txt
 
 Use it to determine the correct package name, install method, and API
 for this project's language and runtime, then implement accordingly.
@@ -126,7 +138,7 @@ import { readFileSync } from "fs";
 const raw = readFileSync("message.eml");
 const email = preprocess(raw);
 
-// Or from a string (e.g. Gmail API response)
+// Or from a raw message you already hold as a string
 const fromString = preprocessString(rawEmailString);
 
 console.log(email.body);
