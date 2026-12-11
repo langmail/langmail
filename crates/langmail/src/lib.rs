@@ -276,7 +276,7 @@ fn process_post_parse(
         }
     }
 
-    // Extract thread messages from HTML blockquotes (for ThreadHistory render mode)
+    // Extract the earlier messages the HTML quotes (for ThreadHistory render mode)
     let thread_messages = raw_html
         .as_deref()
         .map(|html| thread::extract_thread_messages(html, options.links))

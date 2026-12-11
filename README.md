@@ -80,7 +80,7 @@ It does not send mail, fetch it from a server (use an IMAP, JMAP or Gmail client
 - **Signature removal** — strips signatures (preserved separately in the output); detected via `-- ` delimiter and heuristics
 - **Footer removal** — drops trailing sender boilerplate (unsubscribe and preference links, "You are receiving this because…", the sender's postal address and copyright line); runs with signature removal
 - **CTA extraction** — extracts the primary call-to-action from HTML emails via JSON-LD or heuristic link scoring; filters out unsubscribe/privacy/logo links
-- **Thread history** — extracts the earlier messages an HTML reply quotes (Gmail blockquotes, Outlook reply headers) into a structured list with sender and time (oldest first); available via the thread-history render mode
+- **Thread history** — extracts the earlier messages an HTML reply quotes (Gmail blockquotes, Outlook reply headers) into a structured list (oldest first); available via the thread-history render mode
 - **Whitespace cleanup** — normalizes excessive blank lines and trailing spaces
 
 ## Install

@@ -13,6 +13,7 @@ static SCOPE_CHANGE_THREAD_HISTORY: &str =
 static EN_EML: &[u8] = include_bytes!("../../../fixtures/outlook-reply-en.eml");
 static ES_EML: &[u8] = include_bytes!("../../../fixtures/outlook-reply-es.eml");
 static FR_EML: &[u8] = include_bytes!("../../../fixtures/outlook-reply-fr.eml");
+static MAC_EN_EML: &[u8] = include_bytes!("../../../fixtures/outlook-mac-reply-en.eml");
 static DE_PLAIN_EML: &[u8] = include_bytes!("../../../fixtures/outlook-reply-de.eml");
 
 fn from_html(html: &str) -> ProcessedEmail {
@@ -149,11 +150,20 @@ fn separator_without_a_header_is_not_a_split() {
 
 #[test]
 fn header_with_nothing_below_it_gives_no_entry() {
-    for html in [
+    let out = from_html(
         r#"<div>New text.</div><div id="divRplyFwdMsg"><b>From:</b> Old &lt;old@example.com&gt;<br><b>Sent:</b> Monday, December 2, 2026 10:15 AM</div>"#,
+    );
+    assert!(out.thread_messages.is_empty(), "{:#?}", out.thread_messages);
+}
+
+#[test]
+fn malformed_headers_do_not_panic() {
+    for html in [
         r#"<div id="divRplyFwdMsg"><b>From:</b><br><b>Sent:</b></div>"#,
         r#"<div id="divRplyFwdMsg"><b>Sent:</b> Monday<br><b>From:</b> x</div><p>y</p>"#,
         r#"<div style="border-top:solid #E1E1E1"><b>From:</b> Ö<br><b>Sent:</b> 99:99 PM 2026 é</div>"#,
+        r#"<blockquote><div id="divRplyFwdMsg"><b>From:</b> a<br><b>Sent:</b> b</div>c</blockquote>"#,
+        r#"<p><b>From:</b> a<br><b>Sent:</b> b</p></div></div></blockquote>c"#,
     ] {
         let out = from_html(html);
         assert!(
@@ -161,6 +171,72 @@ fn header_with_nothing_below_it_gives_no_entry() {
             "{html}"
         );
     }
+}
+
+#[test]
+fn same_text_from_two_senders_keeps_both_entries() {
+    let header = |name: &str, day: u32| {
+        format!(
+            r#"<div id="divRplyFwdMsg"><b>From:</b> {name} &lt;{name}@example.com&gt;<br><b>Sent:</b> Monday, December {day}, 2026 10:15 AM</div>"#
+        )
+    };
+    let out = from_html(&format!(
+        "<p>Done.</p>{}<p>Thanks!</p>{}<p>Thanks!</p>{}<p>Can you review?</p>",
+        header("bob", 3),
+        header("carol", 2),
+        header("alice", 1),
+    ));
+    let senders: Vec<&str> = out
+        .thread_messages
+        .iter()
+        .map(|m| m.sender.as_str())
+        .collect();
+    assert_eq!(
+        senders,
+        [
+            "alice <alice@example.com>",
+            "carol <carol@example.com>",
+            "bob <bob@example.com>"
+        ]
+    );
+}
+
+#[test]
+fn outlook_for_mac_date_header() {
+    let out = preprocess(MAC_EN_EML).unwrap();
+    assert_single_entry(
+        &out,
+        "John Sample <john@example.com>",
+        "Please ship the delivery to London.",
+    );
+    assert!(!out.body.contains("Please ship the delivery to London."));
+}
+
+#[test]
+fn older_outlook_desktop_header_below_a_rule() {
+    let out = from_html(
+        r#"<p class="MsoNormal">New reply.</p><div class="MsoNormal" align="center"><hr size="2" width="100%"></div><p class="MsoNormal"><b>From:</b> Bob [mailto:bob@example.com]<br><b>Sent:</b> Monday, December 2, 2026 10:15 AM<br><b>To:</b> Jane<br><b>Subject:</b> Delivery</p><p class="MsoNormal">Old text.</p>"#,
+    );
+    assert_eq!(out.thread_messages.len(), 1, "{:#?}", out.thread_messages);
+    assert_eq!(
+        out.thread_messages[0].sender,
+        "Bob [mailto:bob@example.com]"
+    );
+    assert_eq!(out.thread_messages[0].body, "Old text.");
+}
+
+#[test]
+fn quote_without_attribution_stays_in_its_message() {
+    let out = from_html(
+        r#"<p>New.</p><div id="divRplyFwdMsg"><b>From:</b> Bob &lt;bob@example.com&gt;<br><b>Sent:</b> Monday, December 2, 2026 10:15 AM</div><p>See the clause:</p><blockquote>The supplier delivers within 30 days.</blockquote><p>Is that OK?</p>"#,
+    );
+    assert_eq!(out.thread_messages.len(), 1, "{:#?}", out.thread_messages);
+    let body = &out.thread_messages[0].body;
+    assert!(
+        body.contains("The supplier delivers within 30 days."),
+        "{body}"
+    );
+    assert!(body.contains("Is that OK?"), "{body}");
 }
 
 #[test]
