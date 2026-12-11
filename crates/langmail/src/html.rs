@@ -103,11 +103,8 @@ impl LinkedMarkdown {
         }
         // Every cleaning step keeps whole lines, so the run starts and ends
         // on a line boundary. Exactly one such run must match.
-        let mut runs = (0..=source.len() - kept.len()).filter(|&start| {
-            starts_line[start]
-                && ends_line[start + kept.len() - 1]
-                && source[start..start + kept.len()] == kept[..]
-        });
+        let mut runs = find_all(&source, &kept)
+            .filter(|&start| starts_line[start] && ends_line[start + kept.len() - 1]);
         let (Some(first), None) = (runs.next(), runs.next()) else {
             return cleaned.to_string();
         };
@@ -149,6 +146,41 @@ impl LinkedMarkdown {
         }
         out
     }
+}
+
+/// The start of every occurrence of `needle` in `haystack`, in order, found
+/// by Knuth–Morris–Pratt in time linear in both lengths, so a crafted body of
+/// repeated lines cannot make the search quadratic. `needle` must not be
+/// empty.
+fn find_all<'a>(haystack: &'a [char], needle: &'a [char]) -> impl Iterator<Item = usize> + 'a {
+    // `border[i]`: the length of the longest proper prefix of
+    // `needle[..=i]` that is also its suffix.
+    let mut border = vec![0usize; needle.len()];
+    let mut k = 0usize;
+    for i in 1..needle.len() {
+        while k > 0 && needle[i] != needle[k] {
+            k = border[k - 1];
+        }
+        if needle[i] == needle[k] {
+            k += 1;
+        }
+        border[i] = k;
+    }
+    let mut matched = 0usize;
+    haystack.iter().enumerate().filter_map(move |(i, &c)| {
+        while matched > 0 && c != needle[matched] {
+            matched = border[matched - 1];
+        }
+        if c == needle[matched] {
+            matched += 1;
+        }
+        if matched == needle.len() {
+            matched = border[matched - 1];
+            Some(i + 1 - needle.len())
+        } else {
+            None
+        }
+    })
 }
 
 /// Convert an HTML email body to clean Markdown suitable for LLM processing.
@@ -611,5 +643,69 @@ mod tests {
             text.contains("hello world and more"),
             "word spacing lost, got: {text}"
         );
+    }
+
+    fn linked(marked: &str, targets: &[&str]) -> LinkedMarkdown {
+        LinkedMarkdown {
+            marked: marked.replace('|', &LINK_MARK.to_string()),
+            targets: targets.iter().map(|t| t.to_string()).collect(),
+        }
+    }
+
+    #[test]
+    fn with_targets_finds_single_run_among_repeated_lines() {
+        let source = linked(
+            &format!(
+                "{}[x]|\nOn Monday Bob wrote:\n{}",
+                "a\n".repeat(50),
+                "a\n".repeat(50)
+            ),
+            &["https://example.com/x"],
+        );
+        let cleaned = format!("{}[x]", "a\n".repeat(50));
+        assert_eq!(
+            source.with_targets(&cleaned, 0),
+            format!("{}[x](https://example.com/x)", "a\n".repeat(50))
+        );
+    }
+
+    #[test]
+    fn with_targets_drops_targets_when_two_runs_match_on_lines() {
+        let source = linked(
+            "a\n[x]|\na\n[x]|\na",
+            &["https://example.com/1", "https://example.com/2"],
+        );
+        assert_eq!(source.with_targets("a\n[x]", 0), "a\n[x]");
+    }
+
+    #[test]
+    fn with_targets_ignores_matches_off_line_boundaries() {
+        // `a[x]` matches inside `ba` and across `aa`, but only the last two
+        // lines hold it on line boundaries.
+        let source = linked(
+            "ba\n[x]|\naa\n[x]|\nc\na\n[x]|",
+            &[
+                "https://example.com/1",
+                "https://example.com/2",
+                "https://example.com/3",
+            ],
+        );
+        assert_eq!(
+            source.with_targets("a\n[x]", 0),
+            "a\n[x](https://example.com/3)"
+        );
+        // With no match on line boundaries, no target comes back.
+        let source = linked("ba\n[x]|", &["https://example.com/1"]);
+        assert_eq!(source.with_targets("a\n[x]", 0), "a\n[x]");
+    }
+
+    #[test]
+    fn find_all_finds_overlapping_occurrences() {
+        let chars = |s: &str| s.chars().collect::<Vec<_>>();
+        let found: Vec<_> = find_all(&chars("aaaa"), &chars("aa")).collect();
+        assert_eq!(found, [0, 1, 2]);
+        let found: Vec<_> = find_all(&chars("abcabcab"), &chars("cab")).collect();
+        assert_eq!(found, [2, 5]);
+        assert_eq!(find_all(&chars("ab"), &chars("abc")).count(), 0);
     }
 }

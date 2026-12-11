@@ -261,3 +261,30 @@ fn serde_spells_modes_in_camel_case() {
     let options: PreprocessOptions = serde_json::from_str("{}").unwrap();
     assert_eq!(options.links, LinkMode::Drop);
 }
+
+/// `lines` identical short lines and a link, then an `On … wrote:` header
+/// above another `lines` of them, which quote stripping removes: the shape
+/// that made the target search quadratic (issue #110).
+fn repeated_lines_body(lines: usize) -> String {
+    let filler = "<p>a</p>".repeat(lines);
+    format!(
+        concat!(
+            "{filler}<p><a href=\"https://example.com/x\">x</a></p>",
+            "<p>On Mon, Jan 15, 2024 at 10:00 AM Alice &lt;alice@example.com&gt; wrote:</p>",
+            "{filler}",
+        ),
+        filler = filler
+    )
+}
+
+#[test]
+fn inline_restores_targets_on_many_repeated_lines() {
+    let lines = 160_000;
+    let output = html(&repeated_lines_body(lines));
+    assert!(
+        output.body.ends_with("\n[x](https://example.com/x)"),
+        "link target missing"
+    );
+    assert!(!output.body.contains("wrote:"));
+    assert_eq!(output.body.lines().filter(|l| *l == "a").count(), lines);
+}
