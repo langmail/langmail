@@ -4,8 +4,9 @@
 //! `font-size:0` or `display:none` block reaches the model although the human
 //! reading the mail never sees it. Inline `style`, HTML attributes and the
 //! rules of the email's own `<style>` blocks are considered, combined by the
-//! CSS cascade. A rule inside an at-rule such as `@media` may or may not
-//! apply, so where it would win, the property counts as showing the text.
+//! CSS cascade. A rule that may or may not apply (`stylesheet::Rule`'s
+//! `conditional`), where it would win with another value, makes the property
+//! count as showing the text.
 
 use std::collections::{HashMap, HashSet};
 
@@ -124,7 +125,7 @@ fn hidden_nodes(doc: &Html) -> Vec<NodeId> {
             Node::Element(el) => {
                 let style = styles.get(&id).unwrap_or(&no_style);
                 let name = el.name();
-                let visibility_hidden = style.visibility.as_deref() == Some("hidden");
+                let visibility_hidden = style.visibility.as_deref().is_some_and(hides_visibility);
                 // Unrendered elements show nothing either way; keeping them
                 // keeps JSON-LD for the CTA.
                 if !UNRENDERED.contains(&name)
@@ -138,7 +139,7 @@ fn hidden_nodes(doc: &Html) -> Vec<NodeId> {
                 let mut next = state;
                 if visibility_hidden {
                     next.invisible = true;
-                } else if style.visibility.is_some() {
+                } else if style.visibility.as_deref().is_some_and(shows_visibility) {
                     next.invisible = false;
                 }
                 if let Some(color) = style
@@ -267,7 +268,7 @@ fn computed_styles(doc: &Html, sheet: &StyleSheet) -> HashMap<NodeId, Style> {
 fn shown_again(doc: &Html, styles: &HashMap<NodeId, Style>) -> HashSet<NodeId> {
     let mut marked = HashSet::new();
     for (id, style) in styles {
-        if style.visibility.as_deref().is_none_or(|v| v == "hidden") {
+        if !style.visibility.as_deref().is_some_and(shows_visibility) {
             continue;
         }
         let mut parent = doc.tree.get(*id).and_then(|n| n.parent());
@@ -358,8 +359,7 @@ impl Cascade {
             "visibility" => set(VISIBILITY, &decl.value),
             "opacity" => set(OPACITY, &decl.value),
             "font-size" => set(FONT_SIZE, &decl.value),
-            // The shorthand's size is not read; it counts as a visible size.
-            "font" => set(FONT_SIZE, "medium"),
+            "font" => set(FONT_SIZE, &font_shorthand_size(&decl.value)),
             "height" => set(HEIGHT, &decl.value),
             "max-height" => set(MAX_HEIGHT, &decl.value),
             "overflow" => set(OVERFLOW, &decl.value),
@@ -403,6 +403,20 @@ impl Cascade {
     }
 }
 
+/// The size a `font` shorthand sets, as far as hiding goes: zero when any
+/// size in it is zero (`font:0/0 a`), the CSS-wide keyword it is, or else a
+/// visible size.
+fn font_shorthand_size(value: &str) -> String {
+    let value = value.trim();
+    if matches!(value, "inherit" | "unset" | "revert" | "revert-layer") {
+        return value.to_string();
+    }
+    let zero = value
+        .split_whitespace()
+        .any(|t| is_zero(t.split('/').next().unwrap_or("")));
+    if zero { "0" } else { "medium" }.to_string()
+}
+
 /// The cascaded declarations that matter for visibility.
 #[derive(Default)]
 struct Style {
@@ -433,11 +447,22 @@ impl Style {
     }
 }
 
+fn hides_visibility(value: &str) -> bool {
+    matches!(value, "hidden" | "collapse")
+}
+
+/// Values that show an element again under `visibility:hidden`; `inherit`
+/// and the like keep the parent's.
+fn shows_visibility(value: &str) -> bool {
+    matches!(value, "visible" | "initial" | UNCERTAIN)
+}
+
 /// Whether the element's own `font-size` makes its text zero-sized
 /// (`Some(true)`), resets it to a visible size (`Some(false)`), or keeps the
 /// parent's state (`None`). A size relative to the parent (`em`, `%`,
-/// `larger`, …) keeps it, since it is still zero under a zero-sized parent.
-/// Other values count as visible, so a malformed one never hides text.
+/// `larger`, …) keeps it, since it is still zero under a zero-sized parent;
+/// so does a function such as `calc()` whose lengths are all relative or
+/// zero. Other values count as visible, so a malformed one never hides text.
 fn self_font_size(style: &Style) -> Option<bool> {
     let value = style.font_size.as_deref()?;
     if is_zero(value) {
@@ -453,12 +478,26 @@ fn self_font_size(style: &Style) -> Option<bool> {
         "",
     ]
     .contains(&value)
-        || value.contains('(')
-        || value.ends_with('%')
-        || (value.ends_with("em") && !value.ends_with("rem"))
-        || value.ends_with("ex")
-        || value.ends_with("ch");
+        || (value.contains('(') && !value.contains("var(") && function_is_relative(value))
+        || (!value.contains('(')
+            && (value.ends_with('%')
+                || (value.ends_with("em") && !value.ends_with("rem"))
+                || value.ends_with("ex")
+                || value.ends_with("ch")));
     (!relative).then_some(false)
+}
+
+/// Whether every non-zero length in a function value such as
+/// `calc(1em + 0px)` is relative to the parent's font size.
+fn function_is_relative(value: &str) -> bool {
+    value
+        .split(|c: char| !(c.is_ascii_alphanumeric() || c == '.' || c == '%'))
+        .filter(|t| t.starts_with(|c: char| c.is_ascii_digit() || c == '.'))
+        .filter(|t| !is_zero(t))
+        .all(|t| {
+            let unit = t.trim_start_matches(|c: char| c.is_ascii_digit() || c == '.');
+            matches!(unit, "em" | "%" | "ex" | "ch")
+        })
 }
 
 /// True for a CSS length or number that is zero: `0`, `0px`, `0.0em`, `0%`.
@@ -856,17 +895,106 @@ mod tests {
             ".pre::before{display:none}",
             ".pre:not(:focus){display:none}",
             "div:has(.pre){display:none}",
-            ".pre{display:none",
             "}} .pre{display:none}",
+            ".pre{display:none !ie}",
+            ".pre{display:none ! important x}",
         ] {
             let html = format!(r#"<style>{css}</style><div><p class="pre">visible</p></div>"#);
-            if css == ".pre{display:none" {
-                // An unclosed block still parses, as in a browser.
-                assert!(!strip(&html).contains("visible"), "{css}");
-                continue;
-            }
             assert!(strip(&html).contains("visible"), "{css}");
         }
+    }
+
+    #[test]
+    fn an_unclosed_rule_still_applies_as_in_a_browser() {
+        let html = r#"<style>.pre{display:none</style><p>Hi</p><p class="pre">secret</p>"#;
+        assert!(!strip(html).contains("secret"));
+    }
+
+    #[test]
+    fn style_elements_that_do_not_apply_never_hide() {
+        for style in [
+            r#"<style media="print">.pre{display:none}</style>"#,
+            r#"<style media="only screen and (max-device-width:480px)">.pre{display:none}</style>"#,
+            r#"<style type="text/x-template">.pre{display:none}</style>"#,
+            r#"<template><style>.pre{display:none}</style></template>"#,
+        ] {
+            let html = format!(r#"{style}<div><p class="pre">visible</p></div>"#);
+            assert!(strip(&html).contains("visible"), "{style}");
+        }
+        for style in [
+            r#"<style media="screen">.pre{display:none}</style>"#,
+            r#"<style media="">.pre{display:none}</style>"#,
+            r#"<style type="TEXT/CSS">.pre{display:none}</style>"#,
+            "<style>@media {.pre{display:none}}</style>",
+        ] {
+            let html = format!(r#"{style}<p>Hi</p><p class="pre">secret</p>"#);
+            assert!(!strip(&html).contains("secret"), "{style}");
+        }
+    }
+
+    #[test]
+    fn rules_for_a_mail_client_or_a_state_never_hide_what_they_show() {
+        for css in [
+            ".show{display:none} u + .body .show{display:block!important}",
+            ".show{display:none} [owa] .show{display:block!important}",
+            ".show{display:none} #t2:checked ~ .show{display:block!important}",
+            ".show{display:none} .menu:hover .show{display:block}",
+        ] {
+            let html = format!(
+                r#"<style>{css}</style><div class="body"><p class="show">visible</p></div>"#
+            );
+            assert!(strip(&html).contains("visible"), "{css}");
+        }
+    }
+
+    #[test]
+    fn a_quoted_message_style_applies_only_inside_the_quote() {
+        let html = r#"<p>my reply</p><blockquote><style>p{color:#ffffff} .nl{background:#000} .pre{display:none}</style><div class="nl"><p>newsletter</p></div><p class="pre">secret</p></blockquote>"#;
+        let out = strip(html);
+        assert!(out.contains("my reply"), "{out}");
+        assert!(out.contains("newsletter"), "{out}");
+        assert!(!out.contains("secret"), "{out}");
+    }
+
+    #[test]
+    fn class_names_match_case_insensitively_without_a_doctype() {
+        let html =
+            r#"<style>.Preheader{display:none}</style><p>Hi</p><p class="preheader">secret</p>"#;
+        assert!(!strip(html).contains("secret"));
+        let html = r#"<!DOCTYPE html><style>.Preheader{display:none}</style><p class="preheader">visible</p>"#;
+        assert!(strip(html).contains("visible"));
+    }
+
+    #[test]
+    fn font_sizes_from_rules() {
+        for css in [
+            ".t{font-size:clamp(14px,2vw,16px)}",
+            ".t{font-size:var(--fs)}",
+            ".t{font-size:calc(14px + 0.2vw)}",
+            ".t{font:bold 14px/20px Arial}",
+        ] {
+            let html = format!(
+                r#"<style>{css}</style><table><tr><td style="font-size:0"><div class="t">visible</div></td></tr></table>"#
+            );
+            assert!(strip(&html).contains("visible"), "{css}");
+        }
+        for css in [
+            ".t{font:0/0 a}",
+            ".t{font:700 0px Arial}",
+            "td{font-size:0} .t{font:inherit}",
+            "td{font-size:0} .t{font-size:calc(1em + 0px)}",
+        ] {
+            let html = format!(
+                r#"<style>{css}</style><p>Hi</p><table><tr><td><div class="t">secret</div></td></tr></table>"#
+            );
+            assert!(!strip(&html).contains("secret"), "{css}");
+        }
+    }
+
+    #[test]
+    fn visibility_inherit_keeps_the_text_hidden() {
+        let html = r#"<style>.pre{visibility:hidden} .pre span{visibility:inherit}</style><p>Hi</p><div class="pre"><span>secret</span></div>"#;
+        assert!(!strip(html).contains("secret"));
     }
 
     #[test]

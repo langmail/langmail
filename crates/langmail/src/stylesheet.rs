@@ -5,13 +5,14 @@
 //! `selectors` through `scraper`'s own selector implementation. Both crates
 //! are the versions `scraper` depends on, and their versions must stay in
 //! step with it. `scraper`'s implementation knows no dynamic pseudo-class
-//! (`:hover`, `:focus`, …) and no pseudo-element, so rules using them fail to
-//! parse and never hide anything.
+//! (`:hover`, `:checked`, …) and no pseudo-element, so rules using them fail
+//! to parse and are matched as conditional by their last compound selector.
 
 use cssparser::{
     AtRuleParser, CowRcStr, DeclarationParser, ParseError, Parser, ParserInput, ParserState,
     QualifiedRuleParser, RuleBodyItemParser, RuleBodyParser, StyleSheetParser,
 };
+use ego_tree::NodeId;
 use scraper::selector::{Parser as SelectorParser, Simple};
 use scraper::{ElementRef, Html, Node};
 use selectors::context::{
@@ -40,10 +41,10 @@ pub(crate) const VISIBILITY_PROPERTIES: &[&str] = &[
 /// nested deeper than this are not parsed, so recursion stays bounded.
 const MAX_DEPTH: usize = 16;
 
-/// Above this matching cost (selectors × the elements and their ancestors,
-/// which a descendant combinator may walk), the stylesheet is not evaluated
-/// at all, as if every selector failed to parse.
-const MAX_MATCH_COST: usize = 30_000_000;
+/// Above this matching cost (the selectors' length × the elements and their
+/// ancestors, which a descendant combinator may walk), the stylesheet is not
+/// evaluated at all, as if every selector failed to parse.
+const MAX_MATCH_COST: usize = 400_000_000;
 
 /// One declaration from a `<style>` block or an inline `style` attribute.
 #[derive(Clone, Debug, PartialEq)]
@@ -57,18 +58,19 @@ pub(crate) struct Declaration {
 
 impl Declaration {
     /// Builds a declaration from a raw name and value; `None` for a property
-    /// that cannot hide text.
+    /// that cannot hide text, or a value a browser drops as invalid (a `!`
+    /// other than `!important`).
     pub(crate) fn new(name: &str, raw_value: &str) -> Option<Self> {
         let name = name.trim().to_lowercase();
         if !VISIBILITY_PROPERTIES.contains(&name.as_str()) {
             return None;
         }
         let value = strip_css_comments(&raw_value.to_lowercase());
-        let important = value
-            .trim_end()
-            .strip_suffix("important")
-            .is_some_and(|rest| rest.trim_end().ends_with('!'));
-        let value = value.split('!').next().unwrap_or("").trim().to_string();
+        let (value, important) = match value.split_once('!') {
+            None => (value.trim().to_string(), false),
+            Some((value, flag)) if flag.trim() == "important" => (value.trim().to_string(), true),
+            Some(_) => return None,
+        };
         Some(Declaration {
             name,
             value,
@@ -83,21 +85,42 @@ pub(crate) struct Rule {
     pub specificity: u32,
     /// Position of the rule in the document's stylesheets.
     pub order: usize,
-    /// Inside an at-rule such as `@media`, which may or may not apply.
+    /// May or may not apply: inside an at-rule such as `@media`, in a
+    /// `<style media>` for some devices, or written for a mail client's
+    /// markup or a state such as `:checked`, matched by its last compound
+    /// selector alone.
     pub conditional: bool,
+    /// The `<blockquote>` whose `<style>` the rule comes from; it applies
+    /// only inside it, as webmail scopes the styles of a quoted message.
+    scope: Option<NodeId>,
     pub declarations: Vec<Declaration>,
 }
 
 /// The visibility-relevant rules of all `<style>` blocks in a document.
-#[derive(Default)]
 pub(crate) struct StyleSheet {
     rules: Vec<Rule>,
     /// Declarations of rules whose selector could not be evaluated.
     pub unevaluated: Vec<Declaration>,
+    quirks_mode: QuirksMode,
 }
 
+/// Selector parts written for the markup a mail client wraps the email in
+/// (Gmail's `<u>` before the body, Outlook.com's `[owa]`, …), which the
+/// email's own HTML never matches.
+const CLIENT_SELECTORS: &[&str] = &[
+    "u+",
+    "u~",
+    "[owa]",
+    "[data-ogsc]",
+    "[data-ogsb]",
+    "#messageviewbody",
+    ".externalclass",
+    "#outlook",
+    "[class^=\"x_\"]",
+];
+
 impl StyleSheet {
-    /// Reads every `<style>` element of `doc`.
+    /// Reads every `<style>` element of `doc` that a mail client applies.
     pub(crate) fn from_document(doc: &Html) -> Self {
         let mut raw = Vec::new();
         for node in doc.tree.nodes() {
@@ -107,28 +130,82 @@ impl StyleSheet {
             if el.name() != "style" {
                 continue;
             }
+            if el
+                .attr("type")
+                .is_some_and(|t| !matches!(t.trim().to_lowercase().as_str(), "" | "text/css"))
+            {
+                continue;
+            }
+            let mut scope = None;
+            let mut inert = false;
+            for ancestor in node.ancestors() {
+                if let Node::Element(a) = ancestor.value() {
+                    match a.name() {
+                        "template" => inert = true,
+                        "blockquote" if scope.is_none() => scope = Some(ancestor.id()),
+                        _ => {}
+                    }
+                }
+            }
+            if inert {
+                continue;
+            }
+            let conditional = el.attr("media").is_some_and(|m| !always_applies(m));
             let css: String = node
                 .children()
                 .filter_map(|c| c.value().as_text().map(|t| t.to_string()))
                 .collect();
-            parse_rules(&css, false, 0, &mut raw);
-        }
-
-        let mut sheet = StyleSheet::default();
-        for (order, rule) in raw.into_iter().enumerate() {
-            match parse_selectors(&rule.selectors) {
-                Some(list) => sheet.rules.extend(list.slice().iter().map(|selector| Rule {
-                    specificity: selector.specificity(),
-                    selector: selector.clone(),
-                    order,
-                    conditional: rule.conditional,
-                    declarations: rule.declarations.clone(),
-                })),
-                None => sheet.unevaluated.extend(rule.declarations),
+            let start = raw.len();
+            parse_rules(&css, conditional, 0, &mut raw);
+            for rule in &mut raw[start..] {
+                rule.scope = scope;
             }
         }
 
-        if sheet.rules.len().saturating_mul(match_cost(doc)) > MAX_MATCH_COST {
+        let quirks_mode = match format!("{:?}", doc.quirks_mode).as_str() {
+            "Quirks" => QuirksMode::Quirks,
+            "LimitedQuirks" => QuirksMode::LimitedQuirks,
+            _ => QuirksMode::NoQuirks,
+        };
+        let mut sheet = StyleSheet {
+            rules: Vec::new(),
+            unevaluated: Vec::new(),
+            quirks_mode,
+        };
+        let mut selector_cost = 0usize;
+        for (order, rule) in raw.into_iter().enumerate() {
+            selector_cost = selector_cost.saturating_add(rule.selectors.len());
+            for part in split_top_level(&rule.selectors, ',') {
+                let compact: String = part
+                    .to_lowercase()
+                    .chars()
+                    .filter(|c| !c.is_whitespace())
+                    .collect();
+                let for_client = CLIENT_SELECTORS.iter().any(|p| compact.contains(p));
+                let (list, conditional) = match parse_selectors(part).filter(|_| !for_client) {
+                    Some(list) => (list, rule.conditional),
+                    None => {
+                        if !for_client {
+                            sheet.unevaluated.extend(rule.declarations.iter().cloned());
+                        }
+                        match last_compound(part).as_deref().and_then(parse_selectors) {
+                            Some(list) => (list, true),
+                            None => continue,
+                        }
+                    }
+                };
+                sheet.rules.extend(list.slice().iter().map(|selector| Rule {
+                    specificity: selector.specificity(),
+                    selector: selector.clone(),
+                    order,
+                    conditional,
+                    scope: rule.scope,
+                    declarations: rule.declarations.clone(),
+                }));
+            }
+        }
+
+        if selector_cost.saturating_mul(match_cost(doc)) > MAX_MATCH_COST {
             let rules = std::mem::take(&mut sheet.rules);
             sheet
                 .unevaluated
@@ -146,16 +223,26 @@ impl StyleSheet {
         if self.rules.is_empty() {
             return Vec::new();
         }
+        let quotes: Vec<NodeId> = element
+            .ancestors()
+            .filter(|a| {
+                a.value()
+                    .as_element()
+                    .is_some_and(|e| e.name() == "blockquote")
+            })
+            .map(|a| a.id())
+            .collect();
         let mut context = MatchingContext::new(
             MatchingMode::Normal,
             None,
             caches,
-            QuirksMode::NoQuirks,
+            self.quirks_mode,
             NeedsSelectorFlags::No,
             MatchingForInvalidation::No,
         );
         self.rules
             .iter()
+            .filter(|rule| rule.scope.is_none_or(|scope| quotes.contains(&scope)))
             .filter(|rule| {
                 selectors::matching::matches_selector(
                     &rule.selector,
@@ -167,6 +254,99 @@ impl StyleSheet {
             })
             .collect()
     }
+}
+
+/// Whether a media query list (`@media` or `<style media>`) applies on
+/// every screen: empty, `all` or `screen`.
+fn always_applies(query: &str) -> bool {
+    let query = strip_css_comments(&query.to_lowercase());
+    let words: Vec<&str> = query.split_whitespace().collect();
+    matches!(
+        words.as_slice(),
+        [] | ["all"] | ["screen"] | ["only", "all"] | ["only", "screen"]
+    )
+}
+
+/// Splits `text` at `separator` outside brackets, parentheses and strings.
+fn split_top_level(text: &str, separator: char) -> Vec<&str> {
+    let mut parts = Vec::new();
+    let mut depth = 0usize;
+    let mut quote = None;
+    let mut start = 0;
+    for (i, c) in text.char_indices() {
+        if let Some(q) = quote {
+            if c == q {
+                quote = None;
+            }
+            continue;
+        }
+        match c {
+            '"' | '\'' => quote = Some(c),
+            '(' | '[' => depth += 1,
+            ')' | ']' => depth = depth.saturating_sub(1),
+            c if c == separator && depth == 0 => {
+                parts.push(&text[start..i]);
+                start = i + c.len_utf8();
+            }
+            _ => {}
+        }
+    }
+    parts.push(&text[start..]);
+    parts
+}
+
+/// The last compound selector of `selector` (the part a rule styles),
+/// without pseudo-classes and pseudo-elements: `.tab2` for
+/// `#t2:checked ~ .tab2`. `None` when nothing is left.
+fn last_compound(selector: &str) -> Option<String> {
+    let mut depth = 0usize;
+    let mut quote = None;
+    let mut start = 0;
+    for (i, c) in selector.char_indices() {
+        if let Some(q) = quote {
+            if c == q {
+                quote = None;
+            }
+            continue;
+        }
+        match c {
+            '"' | '\'' => quote = Some(c),
+            '(' | '[' => depth += 1,
+            ')' | ']' => depth = depth.saturating_sub(1),
+            c if depth == 0 && (c.is_whitespace() || matches!(c, '>' | '+' | '~')) => {
+                start = i + c.len_utf8();
+            }
+            _ => {}
+        }
+    }
+    let mut out = String::new();
+    let mut depth = 0usize;
+    let mut quote = None;
+    let mut pseudo = false;
+    for c in selector[start..].chars() {
+        if let Some(q) = quote {
+            if c == q {
+                quote = None;
+            }
+        } else {
+            match c {
+                '"' | '\'' => quote = Some(c),
+                '(' | '[' => depth += 1,
+                ')' | ']' => depth = depth.saturating_sub(1),
+                ':' if depth == 0 => pseudo = true,
+                '.' | '#' if depth == 0 => pseudo = false,
+                _ => {}
+            }
+            if c == '[' && depth == 1 {
+                pseudo = false;
+            }
+        }
+        if !pseudo {
+            out.push(c);
+        }
+    }
+    let out = out.trim();
+    (!out.is_empty() && out != "*").then(|| out.to_string())
 }
 
 /// The number of elements plus the number of their element ancestors.
@@ -190,6 +370,7 @@ fn match_cost(doc: &Html) -> usize {
 struct RawRule {
     selectors: String,
     conditional: bool,
+    scope: Option<NodeId>,
     declarations: Vec<Declaration>,
 }
 
@@ -248,6 +429,7 @@ impl<'i> QualifiedRuleParser<'i> for RuleListParser<'_> {
             self.out.push(RawRule {
                 selectors: prelude.to_string(),
                 conditional: self.conditional,
+                scope: None,
                 declarations,
             });
         }
@@ -268,13 +450,7 @@ impl<'i> AtRuleParser<'i> for RuleListParser<'_> {
     ) -> Result<bool, ParseError<'i, ()>> {
         let start = input.position();
         while input.next().is_ok() {}
-        let query = strip_css_comments(&input.slice_from(start).to_lowercase());
-        let query: Vec<&str> = query.split_whitespace().collect();
-        Ok(name.eq_ignore_ascii_case("media")
-            && matches!(
-                query.as_slice(),
-                ["all"] | ["screen"] | ["only", "all"] | ["only", "screen"]
-            ))
+        Ok(name.eq_ignore_ascii_case("media") && always_applies(input.slice_from(start)))
     }
 
     fn rule_without_block(&mut self, _prelude: bool, _start: &ParserState) -> Result<(), ()> {
@@ -436,8 +612,25 @@ mod tests {
             ".a:hover{display:none} .a::before{display:none} .a:not(:focus){display:none} \
              p:has(.a){display:none} .a{display:none}",
         );
-        assert_eq!(s.rules.len(), 1);
+        assert_eq!(s.rules.iter().filter(|r| !r.conditional).count(), 1);
+        // Each falls back to its last compound selector, `.a` or `p`.
+        assert_eq!(s.rules.iter().filter(|r| r.conditional).count(), 4);
         assert!(!s.unevaluated.is_empty());
+    }
+
+    #[test]
+    fn last_compound_selectors() {
+        for (selector, last) in [
+            ("#t2:checked ~ .tab2", Some(".tab2")),
+            ("u + .body .gmail-show", Some(".gmail-show")),
+            (".a:not(:focus)", Some(".a")),
+            ("a[href^='x:y']:hover", Some("a[href^='x:y']")),
+            ("div > p.x::before", Some("p.x")),
+            (":checked", None),
+            ("*", None),
+        ] {
+            assert_eq!(last_compound(selector).as_deref(), last, "{selector}");
+        }
     }
 
     #[test]

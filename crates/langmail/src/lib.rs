@@ -83,8 +83,12 @@ use mail_parser::{HeaderName, HeaderValue, MessageParser, MimeHeaders};
 /// or height, white text on a white or unset background) is dropped from the
 /// body, the call to action and the thread messages. Inline styles,
 /// attributes and the rules of the email's `<style>` blocks count, combined
-/// by the CSS cascade. A rule inside an at-rule such as `@media` never hides
-/// text, and where it would show text that other rules hide, the text stays.
+/// by the CSS cascade. A rule that may or may not apply never hides text, and
+/// where it would show text that other rules hide, the text stays: one inside
+/// an at-rule such as `@media (max-width:600px)` (but not `@media screen`), in
+/// a `<style media>` for some devices, or written for a mail client's markup
+/// or a state such as `:checked`. A `<style>` inside a `<blockquote>` applies
+/// only to the quote.
 ///
 /// # Example
 /// ```
