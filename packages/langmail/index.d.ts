@@ -9,7 +9,7 @@
  * - `preprocess(raw: Buffer)` → `ProcessedEmail` (raw RFC 5322 / `.eml` bytes)
  * - `preprocessString(raw: string)` → `ProcessedEmail`
  * - `preprocessWithOptions(raw: Buffer, options: PreprocessOptions)` → `ProcessedEmail`
- *   (`{ links: 'Inline' }` keeps link targets as `[text](url)`)
+ *   (`{ links: LinkMode.Inline }` keeps link targets as `[text](url)`)
  * - `preprocessGmail(msg, options?)` → `ProcessedEmail` (Gmail API `format: 'full'` message)
  * - `toLlmContext(email)` → `string`, a compact block for an LLM prompt
  * - `toLlmContextWithOptions(email, { renderMode })` → `string`

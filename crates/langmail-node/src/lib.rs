@@ -329,7 +329,7 @@ pub fn to_llm_context(email: ProcessedEmail) -> String {
 /// Format a preprocessed email as an LLM-ready context string with options.
 ///
 /// Same as `toLlmContext` but accepts options to control rendering, e.g.
-/// `{ renderMode: "ThreadHistory" }` to include quoted reply history.
+/// `{ renderMode: RenderMode.ThreadHistory }` to include quoted reply history.
 ///
 /// @param email - A ProcessedEmail object
 /// @param options - LLM context options
