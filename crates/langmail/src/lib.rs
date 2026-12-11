@@ -64,6 +64,7 @@ mod html;
 mod newsletter;
 mod quotes;
 mod signature;
+mod stylesheet;
 mod thread;
 mod types;
 
@@ -80,8 +81,10 @@ use mail_parser::{HeaderName, HeaderValue, MessageParser, MimeHeaders};
 /// HTML text that a reader of the rendered email cannot see (`display:none`,
 /// `visibility:hidden`, the `hidden` attribute, `opacity:0`, a zero font size
 /// or height, white text on a white or unset background) is dropped from the
-/// body, the call to action and the thread messages. Only inline styles and
-/// attributes count; rules in `<style>` blocks are not evaluated.
+/// body, the call to action and the thread messages. Inline styles,
+/// attributes and the rules of the email's `<style>` blocks count, combined
+/// by the CSS cascade. A rule inside an at-rule such as `@media` never hides
+/// text, and where it would show text that other rules hide, the text stays.
 ///
 /// # Example
 /// ```

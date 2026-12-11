@@ -234,7 +234,8 @@ pyo3::create_exception!(
 ///
 /// Accepts raw email bytes (RFC 5322 / EML format) and returns a structured
 /// object with clean body text and metadata. HTML text the reader cannot see
-/// (`display:none`, `font-size:0`, white on white, …) is dropped.
+/// (`display:none`, `font-size:0`, white on white, …), set inline or by the
+/// email's `<style>` rules, is dropped.
 #[pyfunction]
 fn preprocess(raw: &[u8]) -> PyResult<ProcessedEmail> {
     let result = ::langmail::preprocess(raw).map_err(|e| ParseError::new_err(e.to_string()))?;

@@ -217,7 +217,8 @@ def preprocess(raw: bytes) -> ProcessedEmail:
 
     Accepts raw email bytes (RFC 5322 / EML format) and returns a structured
     object with clean body text and metadata. HTML text the reader cannot see
-    (`display:none`, `font-size:0`, white on white, …) is dropped.
+    (`display:none`, `font-size:0`, white on white, …), set inline or by the
+    email's `<style>` rules, is dropped.
     """
 def preprocess_string(raw: str) -> ProcessedEmail:
     """Preprocess a raw email string (convenience wrapper).
