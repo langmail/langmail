@@ -92,7 +92,8 @@ pub struct ProcessedEmail {
     pub primary_cta: Option<CallToAction>,
 
     /// Thread messages extracted from quoted reply blocks in the HTML.
-    /// Present when the email contains `<blockquote>` quoted replies.
+    /// Present when the HTML quotes earlier messages in `<blockquote>`s, as
+    /// Gmail does, or below Outlook reply headers ("From:" and "Sent:").
     /// Ordered oldest-first (chronological).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub thread_messages: Vec<ThreadMessage>,

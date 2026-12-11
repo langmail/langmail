@@ -179,7 +179,7 @@ pub fn strip_quotes(body: &str) -> String {
 
 /// Drop a horizontal rule left at the end of the text once the quote below it
 /// is cut, such as the `<hr>` Outlook on the web puts above its reply header.
-fn strip_trailing_rule(text: &str) -> &str {
+pub(crate) fn strip_trailing_rule(text: &str) -> &str {
     let trimmed = text.trim_end();
     let last_line_start = trimmed.rfind('\n').map_or(0, |i| i + 1);
     let last_line: String = trimmed[last_line_start..]

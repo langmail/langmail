@@ -1,0 +1,26 @@
+FROM: Marta Kowalczyk <marta@agency.example>
+TO: Daniel Reyes <daniel@shop.example>
+SUBJECT: RE: Spring campaign scope
+DATE: 2026-11-06T15:30:00Z
+CONTENT:
+Hi Daniel,
+
+Understood. We drop the video and keep the budget at EUR 12,000. I will send the revised plan on Monday.
+
+---
+
+THREAD HISTORY:
+
+[2026-11-05T09:40:00] Marta Kowalczyk <marta@agency.example>
+Hi Daniel,
+
+Here is the plan for the spring campaign: four social posts, two newsletters and a 30-second video. That brings the budget to EUR 18,500. Please confirm by Friday so we can book the film crew.
+
+---
+
+[2026-11-06T14:05:00] Daniel Reyes <daniel@shop.example>
+Hi Marta,
+
+Finance did not approve the increase. Please cut the video and stay at EUR 12,000.
+
+Daniel
