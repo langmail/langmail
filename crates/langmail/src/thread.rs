@@ -124,7 +124,24 @@ fn write_node_html(
     out: &mut String,
 ) {
     match node.value() {
-        Node::Text(text) => out.push_str(text),
+        // Escaped, or text such as `&lt;div&gt;` would come back as markup:
+        // a mangled quote at best, nesting deep enough to overflow htmd at
+        // worst (#120). Raw-text elements hold their text unescaped.
+        Node::Text(text) => {
+            let raw = node
+                .parent()
+                .and_then(|p| {
+                    p.value()
+                        .as_element()
+                        .map(|el| RAW_TEXT.contains(&el.name()))
+                })
+                .unwrap_or(false);
+            if raw {
+                out.push_str(text);
+            } else {
+                escape_into(text, false, out);
+            }
+        }
         Node::Element(el) => {
             // Check if this element should be excluded
             if let Some(element_ref) = scraper::ElementRef::wrap(node) {
@@ -138,7 +155,7 @@ fn write_node_html(
                 out.push(' ');
                 out.push_str(key);
                 out.push_str("=\"");
-                out.push_str(val);
+                escape_into(val, true, out);
                 out.push('"');
             }
             out.push('>');
@@ -153,6 +170,30 @@ fn write_node_html(
             for child in node.children() {
                 write_node_html(child, exclude_ids, out);
             }
+        }
+    }
+}
+
+/// Elements whose text the HTML parser reads without entities or tags.
+const RAW_TEXT: &[&str] = &[
+    "script",
+    "style",
+    "xmp",
+    "iframe",
+    "noembed",
+    "noframes",
+    "noscript",
+    "plaintext",
+];
+
+fn escape_into(text: &str, attribute: bool, out: &mut String) {
+    for c in text.chars() {
+        match c {
+            '&' => out.push_str("&amp;"),
+            '"' if attribute => out.push_str("&quot;"),
+            '<' if !attribute => out.push_str("&lt;"),
+            '>' if !attribute => out.push_str("&gt;"),
+            _ => out.push(c),
         }
     }
 }

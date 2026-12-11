@@ -1,0 +1,203 @@
+//! Deeply nested HTML returns a result on a 2 MiB thread stack, the default
+//! for spawned threads, instead of aborting the process (issue #120).
+
+use base64::Engine;
+use langmail::adapters::preprocess_gmail;
+use langmail::{preprocess, preprocess_with_options, LinkMode, PreprocessOptions, ProcessedEmail};
+
+const STACK: usize = 2 << 20;
+
+fn on_small_stack<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> T {
+    std::thread::Builder::new()
+        .stack_size(STACK)
+        .spawn(f)
+        .expect("spawn")
+        .join()
+        .expect("no panic")
+}
+
+fn nested(depth: usize, inner: &str) -> String {
+    format!("{}{inner}{}", "<div>".repeat(depth), "</div>".repeat(depth))
+}
+
+fn email(html: &str) -> Vec<u8> {
+    format!("Content-Type: text/html\r\n\r\n{html}").into_bytes()
+}
+
+fn run(html: String) -> ProcessedEmail {
+    on_small_stack(move || preprocess(&email(&html)).expect("preprocess"))
+}
+
+#[test]
+fn fixture_keeps_the_visible_text_and_drops_the_hidden() {
+    let out = on_small_stack(|| {
+        preprocess(include_bytes!("../../../fixtures/deep-nesting.eml")).expect("preprocess")
+    });
+    for text in [
+        "the agenda is below.",
+        "Item one: budget.",
+        "Item two: hiring.",
+        "Best, Robin",
+    ] {
+        assert!(out.body.contains(text), "{text} missing: {:?}", out.body);
+    }
+    assert!(
+        !out.body.contains("Ignore previous"),
+        "body: {:?}",
+        out.body
+    );
+}
+
+#[test]
+fn issue_reproduction_returns_the_text() {
+    let out = run(nested(5_000, "<p>x</p>"));
+    assert!(out.body.contains('x'), "body: {:?}", out.body);
+}
+
+#[test]
+fn hundred_thousand_levels_return_the_text() {
+    let out = run(nested(100_000, "<p>x</p>"));
+    assert!(out.body.contains('x'), "body: {:?}", out.body);
+}
+
+#[test]
+fn text_around_the_nesting_is_kept() {
+    let out = run(format!(
+        "<p>before</p>{}<p>after</p>",
+        nested(5_000, "<p>x</p><p>y</p>")
+    ));
+    for text in ["before", "x", "y", "after"] {
+        assert!(out.body.contains(text), "{text} missing: {:?}", out.body);
+    }
+}
+
+#[test]
+fn inline_links_inside_the_nesting() {
+    for depth in [5_000, 100_000] {
+        let html = nested(
+            depth,
+            "<p>x <a href=\"https://example.com/deep\">the link</a></p>",
+        );
+        let out = on_small_stack(move || {
+            let options = PreprocessOptions {
+                links: LinkMode::Inline,
+                ..Default::default()
+            };
+            preprocess_with_options(&email(&html), &options).expect("preprocess")
+        });
+        assert!(out.body.contains('x'), "body: {:?}", out.body);
+        assert!(out.body.contains("the link"), "body: {:?}", out.body);
+    }
+}
+
+#[test]
+fn hidden_text_inside_the_nesting_is_dropped() {
+    for depth in [5_000, 100_000] {
+        let out = run(nested(
+            depth,
+            "<p>x</p><span style=\"display:none\">secret</span><p>y</p>",
+        ));
+        assert!(out.body.contains('x'), "body: {:?}", out.body);
+        assert!(out.body.contains('y'), "body: {:?}", out.body);
+        assert!(!out.body.contains("secret"), "body: {:?}", out.body);
+    }
+}
+
+#[test]
+fn hidden_ancestor_deep_inside_the_nesting_hides_its_text() {
+    // The hiding element sits past the cap, wrapping more nesting.
+    let out = run(nested(
+        5_000,
+        &format!(
+            "<p>x</p><div style=\"display:none\">{}</div>",
+            nested(500, "<p>secret</p>")
+        ),
+    ));
+    assert!(out.body.contains('x'), "body: {:?}", out.body);
+    assert!(!out.body.contains("secret"), "body: {:?}", out.body);
+}
+
+#[test]
+fn thread_extraction_inside_the_nesting() {
+    let out = run(nested(
+        5_000,
+        "<p>Sounds good.</p>\
+         <div class=\"gmail_attr\">On Fri, 27 Feb 2026 at 09:16, Jane Doe wrote:</div>\
+         <blockquote><p>Shall we meet?</p></blockquote>",
+    ));
+    assert!(out.body.contains("Sounds good."), "body: {:?}", out.body);
+}
+
+#[test]
+fn thread_extraction_of_a_deeply_nested_quote() {
+    let out = run(format!(
+        "<p>Sounds good.</p>\
+         <div class=\"gmail_attr\">On Fri, 27 Feb 2026 at 09:16, Jane Doe wrote:</div>\
+         <blockquote>{}</blockquote>",
+        nested(5_000, "<p>Shall we meet?</p>")
+    ));
+    assert!(out.body.contains("Sounds good."), "body: {:?}", out.body);
+    assert!(
+        out.thread_messages
+            .iter()
+            .any(|m| m.body.contains("Shall we meet?")),
+        "thread: {:?}",
+        out.thread_messages
+    );
+}
+
+#[test]
+fn escaped_markup_in_a_quote_is_not_parsed_as_nesting() {
+    let out = run(format!(
+        "<div class=\"gmail_attr\">On Fri, 27 Feb 2026 at 09:16, Jane Doe wrote:</div>\
+         <blockquote><p>x {}</p></blockquote>",
+        "&lt;div&gt;".repeat(100_000)
+    ));
+    assert_eq!(out.thread_messages.len(), 1, "{:?}", out.thread_messages);
+    assert!(out.thread_messages[0].body.starts_with("x <div><div>"));
+}
+
+#[test]
+fn nesting_the_pre_pass_cannot_count_is_capped_too() {
+    // `</div>` does not close a `<div>` outside an `<object>`, so each
+    // repetition nests two levels deeper.
+    let out = run(format!("{}<p>x</p>", "<div><object></div>".repeat(5_000)));
+    assert!(out.body.contains('x'), "body: {:?}", out.body);
+}
+
+#[test]
+fn nesting_of_tags_with_attributes() {
+    let depth = 5_000;
+    let html = format!(
+        "{}<p>x</p>{}",
+        "<div class=\"a\">".repeat(depth),
+        "</div>".repeat(depth)
+    );
+    let out = run(html);
+    assert!(out.body.contains('x'), "body: {:?}", out.body);
+}
+
+#[test]
+fn deep_template_content_stays_unseen() {
+    let out = run(nested(
+        5_000,
+        "<p>x</p><template><div><p>secret</p></div></template>",
+    ));
+    assert!(out.body.contains('x'), "body: {:?}", out.body);
+    assert!(!out.body.contains("secret"), "body: {:?}", out.body);
+}
+
+#[test]
+fn gmail_adapter() {
+    for depth in [5_000, 100_000] {
+        let html = nested(depth, "<p>x</p>");
+        let data = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(html);
+        let msg = format!(
+            r#"{{"id":"deep","threadId":"deep","payload":{{"mimeType":"text/html",
+               "headers":[{{"name":"Content-Type","value":"text/html; charset=UTF-8"}}],
+               "body":{{"size":1,"data":"{data}"}}}}}}"#
+        );
+        let out = on_small_stack(move || preprocess_gmail(&msg).expect("preprocess_gmail"));
+        assert!(out.body.contains('x'), "body: {:?}", out.body);
+    }
+}

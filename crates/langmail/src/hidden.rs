@@ -8,6 +8,8 @@
 use ego_tree::NodeId;
 use scraper::{Html, Node};
 
+use crate::depth;
+
 /// What a background or text colour resolves to, as far as hiding goes.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Shade {
@@ -38,7 +40,8 @@ enum FontSize {
     InheritedZero,
 }
 
-const UNRENDERED: &[&str] = &["script", "style", "template", "head", "title", "noscript"];
+pub(crate) const UNRENDERED: &[&str] =
+    &["script", "style", "template", "head", "title", "noscript"];
 
 /// Returns `html` without the elements and text a reader cannot see.
 ///
@@ -49,17 +52,23 @@ const UNRENDERED: &[&str] = &["script", "style", "template", "head", "title", "n
 /// and text whose own or inherited colour is white when no ancestor sets a
 /// background or the nearest one is white.
 ///
-/// Returns the input unchanged when nothing is hidden.
+/// Also caps how deeply elements nest ([`depth`]), so that no later stage
+/// overflows the stack. Returns the input unchanged when nothing is hidden
+/// and nothing nests too deeply.
 pub(crate) fn strip_hidden(html: &str) -> String {
-    let mut doc = Html::parse_document(html);
+    let html = depth::limit_open_tags(html);
+    let mut doc = Html::parse_document(&html);
     let hidden = hidden_nodes(&doc);
-    if hidden.is_empty() {
-        return html.to_string();
-    }
-    for id in hidden {
-        if let Some(mut node) = doc.tree.get_mut(id) {
+    for id in &hidden {
+        if let Some(mut node) = doc.tree.get_mut(*id) {
             node.detach();
         }
+    }
+    // After hidden detection, which needs the full tree to see hidden text
+    // nested past the cap.
+    let flattened = depth::flatten(&mut doc);
+    if hidden.is_empty() && !flattened {
+        return html.into_owned();
     }
     doc.html()
 }
