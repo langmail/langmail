@@ -670,6 +670,21 @@ mod tests {
     }
 
     #[test]
+    fn with_targets_is_linear_on_repeated_lines() {
+        // The kept run is the top half of a body of identical lines, so the
+        // old search compared about half the body at each of its line
+        // starts, about 5 · 10¹¹ characters here: two minutes in a debug
+        // build, against well under a second now (issue #110).
+        let lines = "a\n".repeat(1_000_000);
+        let source = linked(
+            &format!("{lines}[x]|\nOn Monday Bob wrote:\n{lines}"),
+            &["https://example.com/x"],
+        );
+        let restored = source.with_targets(&format!("{lines}[x]"), 0);
+        assert!(restored.ends_with("\n[x](https://example.com/x)"));
+    }
+
+    #[test]
     fn with_targets_drops_targets_when_two_runs_match_on_lines() {
         let source = linked(
             "a\n[x]|\na\n[x]|\na",

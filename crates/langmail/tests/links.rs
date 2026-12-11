@@ -264,7 +264,9 @@ fn serde_spells_modes_in_camel_case() {
 
 /// `lines` identical short lines and a link, then an `On … wrote:` header
 /// above another `lines` of them, which quote stripping removes: the shape
-/// that made the target search quadratic (issue #110).
+/// that made the target search quadratic (issue #110). The test checks the
+/// output on a large body; `with_targets_is_linear_on_repeated_lines` in
+/// `html.rs` is the one the quadratic search fails to finish.
 fn repeated_lines_body(lines: usize) -> String {
     let filler = "<p>a</p>".repeat(lines);
     format!(
