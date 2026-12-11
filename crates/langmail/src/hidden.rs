@@ -948,6 +948,21 @@ mod tests {
     }
 
     #[test]
+    fn selectors_that_never_match_the_element_do_not_unhide_it() {
+        for css in [
+            ".pre:foo{display:block!important}",
+            ".pre:hovr{display:block!important}",
+            ".pre::after{display:block!important}",
+            ".pre:hover::after{display:block!important}",
+        ] {
+            let html = format!(
+                r#"<style>{css}</style><p>Hi</p><p class="pre" style="display:none">secret</p>"#
+            );
+            assert!(!strip(&html).contains("secret"), "{css}");
+        }
+    }
+
+    #[test]
     fn a_quoted_message_style_applies_only_inside_the_quote() {
         let html = r#"<p>my reply</p><blockquote><style>p{color:#ffffff} .nl{background:#000} .pre{display:none}</style><div class="nl"><p>newsletter</p></div><p class="pre">secret</p></blockquote>"#;
         let out = strip(html);

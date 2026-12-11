@@ -6,7 +6,8 @@
 //! are the versions `scraper` depends on, and their versions must stay in
 //! step with it. `scraper`'s implementation knows no dynamic pseudo-class
 //! (`:hover`, `:checked`, …) and no pseudo-element, so rules using them fail
-//! to parse and are matched as conditional by their last compound selector.
+//! to parse. Those with a state pseudo-class are matched as conditional by
+//! their last compound selector; the others are dropped, as in a browser.
 
 use cssparser::{
     AtRuleParser, CowRcStr, DeclarationParser, ParseError, Parser, ParserInput, ParserState,
@@ -66,10 +67,10 @@ impl Declaration {
             return None;
         }
         let value = strip_css_comments(&raw_value.to_lowercase());
-        let (value, important) = match value.split_once('!') {
-            None => (value.trim().to_string(), false),
-            Some((value, flag)) if flag.trim() == "important" => (value.trim().to_string(), true),
-            Some(_) => return None,
+        let (value, important) = match split_top_level(&value, '!').as_slice() {
+            [value] => (value.trim().to_string(), false),
+            [value, flag] if flag.trim() == "important" => (value.trim().to_string(), true),
+            _ => return None,
         };
         Some(Declaration {
             name,
@@ -188,6 +189,11 @@ impl StyleSheet {
                         if !for_client {
                             sheet.unevaluated.extend(rule.declarations.iter().cloned());
                         }
+                        // Only a selector a reader's client or action can make
+                        // match falls back; a browser drops any other.
+                        if !for_client && !has_state_pseudo_class(&compact) {
+                            continue;
+                        }
                         match last_compound(part).as_deref().and_then(parse_selectors) {
                             Some(list) => (list, true),
                             None => continue,
@@ -254,6 +260,43 @@ impl StyleSheet {
             })
             .collect()
     }
+}
+
+/// Pseudo-classes for a state the reader puts an element in by acting on it.
+const STATE_PSEUDO_CLASSES: &[&str] = &[
+    "hover",
+    "focus",
+    "focus-within",
+    "focus-visible",
+    "active",
+    "checked",
+    "target",
+    "visited",
+    "link",
+    "any-link",
+    "enabled",
+    "disabled",
+    "indeterminate",
+    "default",
+    "placeholder-shown",
+    "valid",
+    "invalid",
+];
+
+/// Whether a lowercase selector without whitespace uses a state
+/// pseudo-class and no pseudo-element, which styles a generated box rather
+/// than the element.
+fn has_state_pseudo_class(selector: &str) -> bool {
+    if selector.contains("::") {
+        return false;
+    }
+    selector.split(':').skip(1).any(|rest| {
+        let name: String = rest
+            .chars()
+            .take_while(|c| c.is_ascii_alphanumeric() || *c == '-')
+            .collect();
+        STATE_PSEUDO_CLASSES.contains(&name.as_str())
+    })
 }
 
 /// Whether a media query list (`@media` or `<style media>`) applies on
@@ -613,9 +656,23 @@ mod tests {
              p:has(.a){display:none} .a{display:none}",
         );
         assert_eq!(s.rules.iter().filter(|r| !r.conditional).count(), 1);
-        // Each falls back to its last compound selector, `.a` or `p`.
-        assert_eq!(s.rules.iter().filter(|r| r.conditional).count(), 4);
+        // `:hover` and `:focus` fall back to their last compound selector, `.a`;
+        // the pseudo-element and `:has()` are dropped.
+        assert_eq!(s.rules.iter().filter(|r| r.conditional).count(), 2);
         assert!(!s.unevaluated.is_empty());
+    }
+
+    #[test]
+    fn a_bang_inside_a_string_or_url_is_not_a_flag() {
+        for (raw, value, important) in [
+            ("url(a!b.png)", "url(a!b.png)", false),
+            ("12px \"A!B\" !important", "12px \"a!b\"", true),
+            ("none ! IMPORTANT", "none", true),
+        ] {
+            let d = Declaration::new("background", raw).expect(raw);
+            assert_eq!((d.value.as_str(), d.important), (value, important), "{raw}");
+        }
+        assert!(Declaration::new("display", "none !ie").is_none());
     }
 
     #[test]
