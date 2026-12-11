@@ -118,7 +118,7 @@ fn hidden_ancestor_deep_inside_the_nesting_hides_its_text() {
 }
 
 #[test]
-fn thread_extraction_inside_the_nesting() {
+fn blockquote_past_the_cap_returns_a_result() {
     let out = run(nested(
         5_000,
         "<p>Sounds good.</p>\
@@ -199,5 +199,61 @@ fn gmail_adapter() {
         );
         let out = on_small_stack(move || preprocess_gmail(&msg).expect("preprocess_gmail"));
         assert!(out.body.contains('x'), "body: {:?}", out.body);
+    }
+}
+
+#[test]
+fn long_gmail_reply_chains_keep_every_message() {
+    let replies = 90;
+    let mut html = String::new();
+    for i in 0..replies {
+        html += &format!(
+            "<div>msg {i}<div class=\"gmail_quote\">\
+             <div class=\"gmail_attr\">On Fri, 27 Feb 2026 at 09:16, P{i} wrote:</div>\
+             <blockquote class=\"gmail_quote\">"
+        );
+    }
+    html += "<div>first</div>";
+    html += &"</blockquote></div></div>".repeat(replies);
+    let out = run(html);
+    assert_eq!(
+        out.thread_messages.len(),
+        replies,
+        "{:?}",
+        out.thread_messages
+    );
+}
+
+#[test]
+fn removing_an_entity_after_parsing_cannot_end_a_comment() {
+    // `&#82&#8204;04;` loses its inner entity before parsing and leaves
+    // `&#8204;`, which must not then be removed from `--&#8204;>`.
+    let out = run(format!(
+        "<p>a</p><!-- --&#82&#8204;04;> {} -->",
+        nested(5_000, "<p>x</p>")
+    ));
+    assert!(out.body.contains('a'), "body: {:?}", out.body);
+}
+
+#[test]
+fn escaped_markup_in_a_quoted_svg_style_stays_text() {
+    let out = run(format!(
+        "<div class=\"gmail_attr\">On Fri, 27 Feb 2026 at 09:16, Jane Doe wrote:</div>\
+         <blockquote><p>q</p><svg><style>{}</style></svg></blockquote>",
+        "&lt;div&gt;".repeat(5_000)
+    ));
+    assert!(out.thread_messages.iter().any(|m| m.body.contains('q')));
+}
+
+#[test]
+fn constructs_the_pre_pass_must_not_stop_at() {
+    for prefix in [
+        "<!-->",
+        "<!--->",
+        "<svg><style></svg>",
+        "<svg><title></svg>",
+    ] {
+        let out = run(format!("{prefix}{}", nested(100_000, "<p>x</p>")));
+        assert!(out.body.contains('x'), "{prefix}: {:?}", out.body);
     }
 }

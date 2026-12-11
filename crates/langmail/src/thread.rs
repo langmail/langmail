@@ -128,12 +128,15 @@ fn write_node_html(
         // a mangled quote at best, nesting deep enough to overflow htmd at
         // worst (#120). Raw-text elements hold their text unescaped.
         Node::Text(text) => {
+            // Only in the HTML namespace: inside `<svg>` or `<math>`, a
+            // `<style>`'s text was decoded like any other.
             let raw = node
                 .parent()
                 .and_then(|p| {
-                    p.value()
-                        .as_element()
-                        .map(|el| RAW_TEXT.contains(&el.name()))
+                    p.value().as_element().map(|el| {
+                        &*el.name.ns == "http://www.w3.org/1999/xhtml"
+                            && UNESCAPED_TEXT.contains(&el.name())
+                    })
                 })
                 .unwrap_or(false);
             if raw {
@@ -175,7 +178,7 @@ fn write_node_html(
 }
 
 /// Elements whose text the HTML parser reads without entities or tags.
-const RAW_TEXT: &[&str] = &[
+const UNESCAPED_TEXT: &[&str] = &[
     "script",
     "style",
     "xmp",

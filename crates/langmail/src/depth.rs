@@ -29,14 +29,17 @@ use crate::hidden::UNRENDERED;
 ///
 /// Every stage (htmd, thread extraction, CTA detection) has to stay within a
 /// 2 MiB stack in a debug build with room to spare for the caller's frames.
-/// htmd, the deepest recursion, overflows at about 650 levels there, so 200
-/// leaves more than three times its need. Layouts of real emails nest a few
-/// dozen levels.
-pub(crate) const MAX_DEPTH: usize = 200;
+/// They need about 3.5 KiB per level there, so 300 levels fit in 1 MiB,
+/// half the stack; 400 would take 1.5 MiB. Layouts nest a few dozen levels,
+/// and a Gmail reply adds three (`div`, `div.gmail_quote`, `blockquote`), so
+/// about 100 nested replies stay whole.
+pub(crate) const MAX_DEPTH: usize = 300;
 
 /// How deep [`limit_open_tags`] lets plain start tags nest before it drops
 /// them. Far above [`MAX_DEPTH`], because its count of open elements is an
-/// approximation of the parser's; it only has to keep parsing fast.
+/// approximation of the parser's. It keeps parsing fast for plain nesting;
+/// nesting of tags it keeps (see [`limit_open_tags`]) still parses in time
+/// quadratic in its depth.
 const MAX_PARSE_DEPTH: usize = 2_000;
 
 /// Elements that never have content or an end tag.
@@ -126,8 +129,8 @@ struct Open {
 /// deeper than [`MAX_PARSE_DEPTH`] by a linear count of open elements that
 /// approximates the parser's. Returns `html` unchanged otherwise.
 ///
-/// Tags with attributes stay, so a `style`, `hidden` or `class` that hides
-/// text still reaches hidden-text detection, and so do unrendered elements
+/// Tags with attributes stay, so a `style`, `hidden` or colour attribute
+/// that hides text still reaches hidden-text detection, and so do unrendered elements
 /// such as `<template>`, whose content is never shown. Only the parse time
 /// depends on the count being right: [`flatten`] caps the parsed tree
 /// exactly.
@@ -145,8 +148,8 @@ pub(crate) fn limit_open_tags(html: &str) -> Cow<'_, str> {
         let start = i + offset;
         let rest = &bytes[start..];
         if rest.starts_with(b"<!--") {
-            match find(&bytes[start + 4..], b"-->") {
-                Some(end) => i = start + 4 + end + 3,
+            match comment_end(&bytes[start + 4..]) {
+                Some(end) => i = start + 4 + end,
                 None => break,
             }
             continue;
@@ -187,10 +190,11 @@ pub(crate) fn limit_open_tags(html: &str) -> Cow<'_, str> {
             continue;
         }
 
-        if name == b"plaintext" {
+        // In `<svg>` and `<math>`, these are ordinary elements.
+        if name == b"plaintext" && foreign == 0 {
             break;
         }
-        if RAW_TEXT.contains(&name.as_slice()) {
+        if RAW_TEXT.contains(&name.as_slice()) && foreign == 0 {
             match find_end_tag(bytes, tag.end, &name) {
                 Some(end) => i = end,
                 None => break,
@@ -198,6 +202,11 @@ pub(crate) fn limit_open_tags(html: &str) -> Cow<'_, str> {
             continue;
         }
         if VOID.contains(&name.as_slice()) || (tag.self_closing && foreign > 0) {
+            continue;
+        }
+        let is_open = open.get(&name).copied().unwrap_or(0) > 0;
+        if is_open && matches!(name.as_slice(), b"html" | b"head" | b"body" | b"form") {
+            // The parser ignores a second one.
             continue;
         }
         close_implied(&mut stack, &mut open, &mut foreign, &name);
@@ -251,6 +260,9 @@ fn close_implied(
         b"option" => (&[b"option"], &[b"select", b"table"]),
         b"td" | b"th" => (&[b"td", b"th"], &[b"table"]),
         b"tr" => (&[b"tr"], &[b"table"]),
+        // A new link or `<nobr>` closes the open one.
+        b"a" => (&[b"a"], &[b"table", b"td", b"th"]),
+        b"nobr" => (&[b"nobr"], &[b"table", b"td", b"th"]),
         _ => (&[], &[]),
     };
     pop_to_nearest(stack, open, foreign, closes, bounds);
@@ -369,6 +381,29 @@ fn find_end_tag(bytes: &[u8], from: usize, name: &[u8]) -> Option<usize> {
     None
 }
 
+/// Length of a comment's rest after `<!--`, through its end: `-->`, `--!>`,
+/// or an abrupt `>` or `->` right at the start.
+fn comment_end(rest: &[u8]) -> Option<usize> {
+    if rest.starts_with(b">") {
+        return Some(1);
+    }
+    if rest.starts_with(b"->") {
+        return Some(2);
+    }
+    let mut i = 0;
+    while let Some(offset) = find(&rest[i..], b"--") {
+        let at = i + offset + 2;
+        if rest.get(at) == Some(&b'>') {
+            return Some(at + 1);
+        }
+        if rest.get(at..at + 2) == Some(b"!>") {
+            return Some(at + 2);
+        }
+        i = at - 1;
+    }
+    None
+}
+
 fn memchr(needle: u8, haystack: &[u8]) -> Option<usize> {
     haystack.iter().position(|&b| b == needle)
 }
@@ -472,6 +507,23 @@ mod tests {
                     <p>a<p>b<ul><li>x<li>y</ul><table><tr><td>1<td>2<tr><td>3</table>\
                     <!-- <div> --><svg><path d=\"M0\"/></svg><br>é</body></html>";
         assert!(matches!(limit_open_tags(html), Cow::Borrowed(_)));
+    }
+
+    #[test]
+    fn comment_ends() {
+        assert_eq!(comment_end(b">x"), Some(1));
+        assert_eq!(comment_end(b"->x"), Some(2));
+        assert_eq!(comment_end(b" a -->x"), Some(6));
+        assert_eq!(comment_end(b" a --->x"), Some(7));
+        assert_eq!(comment_end(b" a --!>x"), Some(7));
+        assert_eq!(comment_end(b" a -- >"), None);
+        assert_eq!(comment_end(b"-"), None);
+    }
+
+    #[test]
+    fn repeated_documents_do_not_count_as_nesting() {
+        let html = "<html><body><form><a href=\"#\"><div><b>hi</b></div>".repeat(3_000);
+        assert!(matches!(limit_open_tags(&html), Cow::Borrowed(_)));
     }
 
     #[test]

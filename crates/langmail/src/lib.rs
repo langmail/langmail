@@ -316,8 +316,12 @@ fn has_html_part(message: &mail_parser::Message) -> bool {
 /// Removes invisible characters and the content a reader cannot see from an
 /// HTML body. Invisible characters are removed again after hidden content,
 /// because re-serializing decodes entities such as `&shy;` into characters.
+///
+/// The second pass leaves entities alone: after parsing, an entity survives
+/// only in a comment or raw text, where removing one can rejoin the text
+/// around it into markup, such as `--&#8204;>` into a comment's end (#120).
 fn clean_html(html: &str) -> String {
-    clean_invisible_characters(&hidden::strip_hidden(&clean_invisible_characters(html)))
+    clean_invisible_chars(&hidden::strip_hidden(&clean_invisible_characters(html)))
 }
 
 /// Invisible characters to remove entirely
@@ -341,8 +345,12 @@ fn clean_invisible_characters(s: &str) -> String {
     for entity in ZERO_WIDTH_ENTITIES {
         result = result.replace(entity, "");
     }
-    result
-        .chars()
+    clean_invisible_chars(&result)
+}
+
+/// [`clean_invisible_characters`] without the entities.
+fn clean_invisible_chars(s: &str) -> String {
+    s.chars()
         .map(|c| if c == '\u{00A0}' { ' ' } else { c })
         .filter(|c| !INVISIBLE_CHARS.contains(c))
         .collect()
