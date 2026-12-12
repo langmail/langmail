@@ -31,7 +31,7 @@ static ATTRIBUTION_PATTERNS: Lazy<Vec<Regex>> = Lazy::new(|| {
 /// narrow no-break spaces Gmail puts before AM/PM.
 static US_ATTRIBUTION_PATTERN: Lazy<Option<Regex>> = Lazy::new(|| {
     Regex::new(
-        r"On\s+\w+,\s+(\p{L}+)\.?\s+(\d{1,2}),\s+(\d{4})\s+at\s+(\d{1,2}):(\d{2})\s*([AaPp])\.?[Mm]\.?,?\s*(.+?)\s+wrote:",
+        r"On\s+\w+,\s+(\p{L}+)\.?\s+(\d{1,2}),\s+(\d{4})\s+at\s+(\d{1,2}):(\d{2})\s*([AaPp])\.?[Mm]\b\.?,?\s*(.+?)\s+wrote:",
     )
     .ok()
 });
@@ -341,8 +341,20 @@ mod tests {
     }
 
     #[test]
+    fn test_month_first_24_hour_attribution_keeps_sender_whole() {
+        let text = "On Thu, Nov 5, 2026 at 09:40 Amy Example <amy@example.com> wrote:";
+        let (sender, ts) = parse_attribution(text);
+        assert_eq!(sender, text.trim_end_matches(':'));
+        assert_eq!(ts, None);
+    }
+
+    #[test]
     fn test_parse_day_first_attributions_unchanged() {
         for (text, expected) in [
+            (
+                "On Thu, 5 Nov 2026 at 09:40, Alice Example <alice@example.com> wrote:",
+                "2026-11-05T09:40:00",
+            ),
             (
                 "Le jeu. 5 nov. 2026 à 09:40, Alice Example <alice@example.com> a écrit :",
                 "2026-11-05T09:40:00",
