@@ -166,3 +166,42 @@ fn render_mode_default_is_latest_only() {
     let options = LlmContextOptions::default();
     assert!(matches!(options.render_mode, RenderMode::LatestOnly));
 }
+
+/// A Gmail reply in US English: month-first date, 12-hour clock and a narrow
+/// no-break space before "AM", as Gmail writes it.
+static US_GMAIL_REPLY: &[u8] = b"From: Bob Example <bob@example.com>\r\n\
+To: Alice Example <alice@example.com>\r\n\
+Subject: Re: Venue booking\r\n\
+Date: Thu, 5 Nov 2026 10:15:00 -0800\r\n\
+MIME-Version: 1.0\r\n\
+Content-Type: text/html; charset=utf-8\r\n\
+\r\n\
+<div dir=\"ltr\">Thursday works for us.</div><br>\
+<div class=\"gmail_quote gmail_quote_container\">\
+<div dir=\"ltr\" class=\"gmail_attr\">On Thu, Nov 5, 2026 at 9:40&#8239;AM Alice Example &lt;<a href=\"mailto:alice@example.com\">alice@example.com</a>&gt; wrote:<br></div>\
+<blockquote class=\"gmail_quote\" style=\"margin:0px 0px 0px 0.8ex;border-left:1px solid rgb(204,204,204);padding-left:1ex\">\
+<div dir=\"ltr\">Can we move the workshop to Thursday?</div>\
+</blockquote></div>\r\n";
+
+#[test]
+fn us_gmail_attribution_gives_sender_and_time() {
+    let output = preprocess(US_GMAIL_REPLY).unwrap();
+    assert_eq!(
+        output.thread_messages.len(),
+        1,
+        "{:?}",
+        output.thread_messages
+    );
+    let quoted = &output.thread_messages[0];
+    assert_eq!(quoted.sender, "Alice Example <alice@example.com>");
+    assert_eq!(quoted.timestamp.as_deref(), Some("2026-11-05T09:40:00"));
+    assert_eq!(quoted.body, "Can we move the workshop to Thursday?");
+
+    let ctx = output.to_llm_context_with_options(&LlmContextOptions {
+        render_mode: RenderMode::ThreadHistory,
+    });
+    assert!(
+        ctx.contains("[2026-11-05T09:40:00] Alice Example <alice@example.com>\nCan we move the workshop to Thursday?"),
+        "{ctx}"
+    );
+}
