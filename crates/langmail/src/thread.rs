@@ -25,6 +25,17 @@ static ATTRIBUTION_PATTERNS: Lazy<Vec<Regex>> = Lazy::new(|| {
     .collect()
 });
 
+/// US-English Gmail attribution, month first with a 12-hour clock:
+/// "On Thu, Nov 5, 2026 at 9:40 AM <sender> wrote:". Captures month, day,
+/// year, hour, minute, AM/PM and sender. `\s` also matches the no-break and
+/// narrow no-break spaces Gmail puts before AM/PM.
+static US_ATTRIBUTION_PATTERN: Lazy<Option<Regex>> = Lazy::new(|| {
+    Regex::new(
+        r"On\s+\w+,\s+(\p{L}+)\.?\s+(\d{1,2}),\s+(\d{4})\s+at\s+(\d{1,2}):(\d{2})\s*([AaPp])\.?[Mm]\b\.?,?\s*(.+?)\s+wrote:",
+    )
+    .ok()
+});
+
 fn month_to_number(month: &str) -> Option<u32> {
     let m = month.to_lowercase();
     match m.as_str() {
@@ -60,8 +71,28 @@ fn parse_sender(raw: &str) -> String {
         .replace("&amp;", "&")
 }
 
+/// Convert a 12-hour clock hour to 24 hours; `None` outside 1–12.
+fn to_24_hour(hour: &str, meridiem: &str) -> Option<String> {
+    let h: u32 = hour.parse().ok()?;
+    if !(1..=12).contains(&h) {
+        return None;
+    }
+    let pm = meridiem.eq_ignore_ascii_case("p");
+    Some((h % 12 + if pm { 12 } else { 0 }).to_string())
+}
+
 /// Parse attribution text to extract sender and timestamp.
 fn parse_attribution(text: &str) -> (String, Option<String>) {
+    if let Some(caps) = US_ATTRIBUTION_PATTERN
+        .as_ref()
+        .and_then(|pattern| pattern.captures(text))
+    {
+        let group = |i| caps.get(i).map(|m| m.as_str()).unwrap_or("");
+        let timestamp = to_24_hour(group(4), group(6))
+            .and_then(|hour| parse_timestamp(group(2), group(1), group(3), &hour, group(5)));
+        return (parse_sender(group(7)), timestamp);
+    }
+
     for pattern in ATTRIBUTION_PATTERNS.iter() {
         if let Some(caps) = pattern.captures(text) {
             let day = caps.get(1).map(|m| m.as_str()).unwrap_or("");
@@ -274,6 +305,69 @@ mod tests {
         let (sender, ts) = parse_attribution(text);
         assert_eq!(sender, "Max Mustermann <test@example.com>");
         assert_eq!(ts, Some("2026-02-27T09:16:00".to_string()));
+    }
+
+    #[test]
+    fn test_parse_us_english_attribution() {
+        let text = "On Thu, Nov 5, 2026 at 9:40 AM Alice Example <alice@example.com> wrote:";
+        let (sender, ts) = parse_attribution(text);
+        assert_eq!(sender, "Alice Example <alice@example.com>");
+        assert_eq!(ts, Some("2026-11-05T09:40:00".to_string()));
+    }
+
+    #[test]
+    fn test_us_attribution_converts_to_24_hours() {
+        for (time, expected) in [
+            ("9:40 PM", "T21:40:00"),
+            ("12:05 AM", "T00:05:00"),
+            ("12:05 PM", "T12:05:00"),
+            ("9:40\u{202f}AM", "T09:40:00"),
+            ("9:40\u{a0}PM", "T21:40:00"),
+        ] {
+            let text =
+                format!("On Thu, Nov 5, 2026 at {time} Alice Example <alice@example.com> wrote:");
+            let (sender, ts) = parse_attribution(&text);
+            assert_eq!(sender, "Alice Example <alice@example.com>", "{time}");
+            assert_eq!(ts, Some(format!("2026-11-05{expected}")), "{time}");
+        }
+    }
+
+    #[test]
+    fn test_us_attribution_with_impossible_hour_keeps_sender() {
+        let text = "On Thu, Nov 5, 2026 at 13:40 PM Alice Example <alice@example.com> wrote:";
+        let (sender, ts) = parse_attribution(text);
+        assert_eq!(sender, "Alice Example <alice@example.com>");
+        assert_eq!(ts, None);
+    }
+
+    #[test]
+    fn test_month_first_24_hour_attribution_keeps_sender_whole() {
+        let text = "On Thu, Nov 5, 2026 at 09:40 Amy Example <amy@example.com> wrote:";
+        let (sender, ts) = parse_attribution(text);
+        assert_eq!(sender, text.trim_end_matches(':'));
+        assert_eq!(ts, None);
+    }
+
+    #[test]
+    fn test_parse_day_first_attributions_unchanged() {
+        for (text, expected) in [
+            (
+                "On Thu, 5 Nov 2026 at 09:40, Alice Example <alice@example.com> wrote:",
+                "2026-11-05T09:40:00",
+            ),
+            (
+                "Le jeu. 5 nov. 2026 à 09:40, Alice Example <alice@example.com> a écrit :",
+                "2026-11-05T09:40:00",
+            ),
+            (
+                "El jue, 5 de nov de 2026 a las 09:40, Alice Example <alice@example.com> escribió:",
+                "2026-11-05T09:40:00",
+            ),
+        ] {
+            let (sender, ts) = parse_attribution(text);
+            assert_eq!(sender, "Alice Example <alice@example.com>", "{text}");
+            assert_eq!(ts, Some(expected.to_string()), "{text}");
+        }
     }
 
     #[test]
