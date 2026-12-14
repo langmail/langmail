@@ -406,6 +406,12 @@ pub(crate) fn limit_open_tags(html: &str) -> Cow<'_, str> {
                     counts.foreign += 1;
                 }
             }
+            if !is_end && name == b"style" && counts.foreign > 0 {
+                // The parser may have left the `<svg>` at an HTML tag the
+                // count does not follow; kept at the top, it can only hide
+                // more.
+                styles.push((start, find_end_tag(bytes, tag.end, &name)));
+            }
             if !is_end && RAW_TEXT.contains(&name.as_slice()) && counts.foreign == 0 {
                 let end = find_end_tag(bytes, tag.end, &name);
                 if name == b"style" {
@@ -482,6 +488,10 @@ pub(crate) fn limit_open_tags(html: &str) -> Cow<'_, str> {
         // In `<svg>` and `<math>`, these are ordinary elements.
         if name == b"plaintext" && counts.foreign == 0 {
             break;
+        }
+        if name == b"style" && counts.foreign > 0 && skip.is_some() {
+            // As in cut mode above.
+            styles.push((start, find_end_tag(bytes, tag.end, &name)));
         }
         if RAW_TEXT.contains(&name.as_slice()) && counts.foreign == 0 {
             let end = find_end_tag(bytes, tag.end, &name);

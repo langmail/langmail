@@ -431,3 +431,21 @@ fn kept_style_blocks_keep_their_order_in_the_cascade() {
     assert!(out.body.contains("before"), "body: {:?}", out.body);
     assert!(!out.body.contains("secret"), "body: {:?}", out.body);
 }
+
+#[test]
+fn style_blocks_after_an_svg_breakout_are_kept() {
+    for tail in [
+        // Inside an element dropped with its content.
+        "<g class=\"x\"><div><style>.h { display: none }</style></div></g>",
+        // After a cut: the `<a>` left open makes the rest go.
+        "<g class=\"x\"><a></g><div><style>.h { display: none }</style></div>",
+    ] {
+        let html = format!(
+            "<p class=\"h\">secret</p><p>before</p><svg>{}{tail}",
+            "<g class=\"a\">".repeat(2_500)
+        );
+        let out = run(html);
+        assert!(out.body.contains("before"), "{tail}: {:?}", out.body);
+        assert!(!out.body.contains("secret"), "{tail}: {:?}", out.body);
+    }
+}
