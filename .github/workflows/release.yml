@@ -280,8 +280,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          # Both Linux targets build with cross, in an image with an old
+          # glibc: a native build on ubuntu-latest links the runner's glibc
+          # and fails to load on older systems (#143).
           - target: x86_64-unknown-linux-gnu
             os: ubuntu-latest
+            use-cross: true
           - target: x86_64-apple-darwin
             os: macos-latest
           - target: aarch64-apple-darwin
@@ -327,6 +331,35 @@ jobs:
         if: ${{ matrix.use-cross }}
         working-directory: packages/langmail
         run: npx napi build --platform --release --target ${{ matrix.target }} --no-js --use-cross --manifest-path ../../crates/langmail-node/Cargo.toml --output-dir .
+
+      # npm users run the binary on whatever glibc their system has, so a
+      # Linux binary must not need a newer one than MAX_GLIBC. Read from the
+      # binary itself; readelf reads either architecture's ELF.
+      - name: Check the glibc the binary needs
+        if: ${{ endsWith(matrix.target, '-linux-gnu') }}
+        working-directory: packages/langmail
+        env:
+          MAX_GLIBC: "2.34"
+        run: |
+          for BIN in langmail.*.node; do
+            NEEDED=$(readelf -W --version-info "$BIN" | grep -o 'GLIBC_[0-9.]*' | sed 's/^GLIBC_//' | sort -uV | tail -n 1)
+            if [ -z "$NEEDED" ]; then
+              echo "::error::$BIN names no GLIBC symbol version"
+              exit 1
+            fi
+            if [ "$(printf '%s\n%s\n' "$NEEDED" "$MAX_GLIBC" | sort -V | tail -n 1)" != "$MAX_GLIBC" ]; then
+              echo "::error::$BIN needs GLIBC_$NEEDED, newer than the GLIBC_$MAX_GLIBC npm users may have"
+              exit 1
+            fi
+            # GLIBC_ABI_* markers (such as GLIBC_ABI_DT_RELR, glibc 2.36)
+            # carry no version number, so the comparison above misses them.
+            ABI=$(readelf -W --version-info "$BIN" | grep -o 'GLIBC_ABI_[A-Z0-9_]*' | sort -u | paste -sd ' ' - || true)
+            if [ -n "$ABI" ]; then
+              echo "::error::$BIN needs $ABI, which older glibc versions lack"
+              exit 1
+            fi
+            echo "$BIN needs GLIBC_$NEEDED (at most GLIBC_$MAX_GLIBC allowed)"
+          done
 
       - uses: actions/upload-artifact@v7
         with:
