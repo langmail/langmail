@@ -3,6 +3,7 @@ use regex::Regex;
 use scraper::{Html, Node, Selector};
 
 use crate::html::html_to_linked_markdown;
+use crate::quotes::strip_trailing_rule;
 use crate::signature;
 use crate::types::ThreadMessage;
 use crate::LinkMode;
@@ -28,18 +29,20 @@ static ATTRIBUTION_PATTERNS: Lazy<Vec<Regex>> = Lazy::new(|| {
 fn month_to_number(month: &str) -> Option<u32> {
     let m = month.to_lowercase();
     match m.as_str() {
-        "jan" | "january" | "januar" | "janvier" | "enero" => Some(1),
-        "feb" | "february" | "februar" | "février" | "febrero" => Some(2),
+        "jan" | "january" | "janv" | "ene" | "januar" | "janvier" | "enero" => Some(1),
+        "feb" | "february" | "februar" | "février" | "févr" | "fév" | "febrero" => Some(2),
         "mar" | "march" | "märz" | "mär" | "mars" | "marzo" => Some(3),
-        "apr" | "april" | "avril" | "abril" => Some(4),
+        "apr" | "april" | "avr" | "abr" | "avril" | "abril" => Some(4),
         "may" | "mai" | "mayo" => Some(5),
         "jun" | "june" | "juni" | "juin" | "junio" => Some(6),
-        "jul" | "july" | "juli" | "juillet" | "julio" => Some(7),
-        "aug" | "august" | "août" | "agosto" => Some(8),
-        "sep" | "september" | "septembre" | "septiembre" => Some(9),
+        "jul" | "july" | "juil" | "juli" | "juillet" | "julio" => Some(7),
+        "aug" | "august" | "ago" | "août" | "agosto" => Some(8),
+        "sep" | "sept" | "september" | "septembre" | "septiembre" => Some(9),
         "oct" | "october" | "okt" | "oktober" | "octobre" | "octubre" => Some(10),
         "nov" | "november" | "novembre" | "noviembre" => Some(11),
-        "dec" | "december" | "dez" | "dezember" | "décembre" | "diciembre" => Some(12),
+        "dec" | "december" | "déc" | "dic" | "dez" | "dezember" | "décembre" | "diciembre" => {
+            Some(12)
+        }
         _ => None,
     }
 }
@@ -157,10 +160,12 @@ fn write_node_html(
     }
 }
 
-/// Extract thread messages from HTML blockquotes.
+/// Extract the earlier messages an HTML email quotes.
 ///
 /// Walks the `<blockquote>` nesting, extracting each quoted message's
-/// content and attribution. Returns messages in chronological order (oldest first).
+/// content and attribution, then splits the HTML at Outlook's reply headers,
+/// which stack earlier messages instead of nesting them. Returns messages in
+/// chronological order (oldest first).
 pub fn extract_thread_messages(html: &str, links: LinkMode) -> Vec<ThreadMessage> {
     let document = Html::parse_document(html);
 
@@ -203,6 +208,383 @@ pub fn extract_thread_messages(html: &str, links: LinkMode) -> Vec<ThreadMessage
     }
 
     // Reverse: outermost blockquote = most recent, innermost = oldest
+    messages.reverse();
+
+    // Outlook stacks earlier messages under reply headers instead of nesting
+    // them in blockquotes. A quoted blockquote below one of them is older
+    // still, so the Outlook messages come after the blockquote ones. They are
+    // not deduplicated: the split already keeps each text in one message, and
+    // two people may well both have written "Thanks!".
+    messages.extend(outlook_thread_messages(&document, links));
+    messages
+}
+
+// ---------------------------------------------------------------------------
+// Outlook reply headers
+// ---------------------------------------------------------------------------
+
+/// The "From:" line of an Outlook reply header, in English, German, French
+/// and Spanish, capturing the sender.
+static OUTLOOK_FROM_LINE: Lazy<Regex> = Lazy::new(|| {
+    Regex::new(r"^[\s\u{A0}\u{202F}]*(?:From|Von|De)[ \t\u{A0}\u{202F}]*:[\s\u{A0}\u{202F}]*(.+)$")
+        .expect("valid regex")
+});
+
+/// The time line of an Outlook reply header, capturing its label and the
+/// time: "Sent:" in classic Outlook, "Date:" in New Outlook and Outlook for
+/// Mac.
+static OUTLOOK_TIME_LINE: Lazy<Regex> = Lazy::new(|| {
+    Regex::new(concat!(
+        r"^[\s\u{A0}\u{202F}]*(Sent|Gesendet|Envoyé|Enviado(?: el)?|Date|Datum|Fecha)",
+        r"[ \t\u{A0}\u{202F}]*:[\s\u{A0}\u{202F}]*(.*)$",
+    ))
+    .expect("valid regex")
+});
+
+/// Whether an element is where Outlook puts a reply header: the bordered
+/// `<div>` of Outlook desktop (`#E1E1E1`) and Outlook for Mac (`#B5C4DF`), or
+/// the `divRplyFwdMsg` of Outlook on the web (`x_divRplyFwdMsg` once quoted
+/// again).
+fn is_outlook_header_container(el: &scraper::node::Element) -> bool {
+    if el.id().is_some_and(|id| id.ends_with("divRplyFwdMsg")) {
+        return true;
+    }
+    el.attr("style").is_some_and(|style| {
+        let style: String = style
+            .chars()
+            .filter(|c| !c.is_whitespace())
+            .flat_map(char::to_lowercase)
+            .collect();
+        style.contains("border-top:solid#e1e1e1") || style.contains("border-top:solid#b5c4df")
+    })
+}
+
+/// The sender and time of the Outlook reply header an element holds.
+///
+/// In a header container, a "From:" line with a "Sent:" or "Date:" line after
+/// it. Any other `<p>` counts only when it starts with a "From:" line directly
+/// followed by a "Sent:" line, as below the `<hr>` older Outlook desktop
+/// versions write: the same pair `strip_quotes` cuts the body at.
+fn outlook_header(node: ego_tree::NodeRef<Node>) -> Option<(String, Option<String>)> {
+    let Node::Element(el) = node.value() else {
+        return None;
+    };
+    let in_container = is_outlook_header_container(el);
+    if !in_container && el.name() != "p" {
+        return None;
+    }
+    let text = header_text(node);
+    let mut lines = text
+        .lines()
+        .filter(|line| !line.trim_matches(is_space).is_empty());
+    let from_line = |line: &str| {
+        OUTLOOK_FROM_LINE
+            .captures(line)
+            .map(|caps| caps[1].trim_matches(is_space).to_string())
+    };
+    let sender = if in_container {
+        lines.by_ref().find_map(from_line)?
+    } else {
+        lines.next().and_then(from_line)?
+    };
+    let time_line = |line: &str| {
+        OUTLOOK_TIME_LINE.captures(line).and_then(|caps| {
+            let is_sent = !matches!(&caps[1], "Date" | "Datum" | "Fecha");
+            (in_container || is_sent).then(|| caps[2].trim_matches(is_space).to_string())
+        })
+    };
+    let sent = if in_container {
+        lines.find_map(time_line)?
+    } else {
+        lines.next().and_then(time_line)?
+    };
+    if sender.is_empty() {
+        return None;
+    }
+    Some((sender, parse_outlook_time(&sent)))
+}
+
+fn is_space(c: char) -> bool {
+    c.is_whitespace()
+}
+
+static CLOCK_TIME: Lazy<Regex> = Lazy::new(|| {
+    Regex::new(r"(?i)\b(\d{1,2}):(\d{2})(?::\d{2})?(?:[\s\u{A0}\u{202F}]*([ap])\.?[\s\u{A0}\u{202F}]*m\b\.?)?")
+        .expect("valid regex")
+});
+static YEAR: Lazy<Regex> = Lazy::new(|| Regex::new(r"\b(\d{4})\b").expect("valid regex"));
+static DAY: Lazy<Regex> = Lazy::new(|| Regex::new(r"\b(\d{1,2})\b").expect("valid regex"));
+static WORD: Lazy<Regex> = Lazy::new(|| Regex::new(r"\p{L}+").expect("valid regex"));
+
+fn days_in_month(year: u32, month: u32) -> u32 {
+    match month {
+        2 if year.is_multiple_of(4) && (!year.is_multiple_of(100) || year.is_multiple_of(400)) => {
+            29
+        }
+        2 => 28,
+        4 | 6 | 9 | 11 => 30,
+        _ => 31,
+    }
+}
+
+/// The time of an Outlook "Sent:" line in ISO 8601, such as
+/// "Friday, November 6, 2026 2:05 PM", "Montag, 2. Dezember 2026 10:15",
+/// "lundi 2 décembre 2026 10:15" or "lunes, 2 de diciembre de 2026 10:15".
+/// The month is the last month name in the line, since a weekday may look
+/// like one ("mar." is Tuesday in French and Spanish). A date written only in
+/// digits is ambiguous and gives `None`, as does one that doesn't exist.
+fn parse_outlook_time(sent: &str) -> Option<String> {
+    let clock = CLOCK_TIME.captures(sent)?;
+    let mut hour: u32 = clock[1].parse().ok()?;
+    let minute: u32 = clock[2].parse().ok()?;
+    if let Some(half) = clock.get(3) {
+        if !(1..=12).contains(&hour) {
+            return None;
+        }
+        hour %= 12;
+        if half.as_str().eq_ignore_ascii_case("p") {
+            hour += 12;
+        }
+    }
+    let clock_range = clock.get(0)?.range();
+    let date = format!(
+        "{} {}",
+        &sent[..clock_range.start],
+        &sent[clock_range.end..]
+    );
+
+    let year_match = YEAR.captures(&date)?;
+    let year: u32 = year_match[1].parse().ok()?;
+    let year_range = year_match.get(0)?.range();
+    let date = format!("{} {}", &date[..year_range.start], &date[year_range.end..]);
+
+    let month = WORD
+        .find_iter(&date)
+        .filter_map(|word| month_to_number(word.as_str()))
+        .last()?;
+    let day: u32 = DAY.captures(&date)?[1].parse().ok()?;
+
+    if !(1..=days_in_month(year, month)).contains(&day) || hour > 23 || minute > 59 {
+        return None;
+    }
+    Some(format!(
+        "{year:04}-{month:02}-{day:02}T{hour:02}:{minute:02}:00"
+    ))
+}
+
+/// The text of an element, with a line break for each `<br>` and around each
+/// block, so the lines of a reply header stay apart.
+fn header_text(node: ego_tree::NodeRef<Node>) -> String {
+    let mut text = String::new();
+    for edge in node.traverse() {
+        match edge {
+            ego_tree::iter::Edge::Open(n) => match n.value() {
+                Node::Text(t) => text.push_str(t),
+                Node::Element(el) if el.name() == "br" => text.push('\n'),
+                Node::Element(el) if !is_inline(el.name()) => text.push('\n'),
+                _ => {}
+            },
+            ego_tree::iter::Edge::Close(n) => {
+                if let Node::Element(el) = n.value() {
+                    if !is_inline(el.name()) && el.name() != "br" {
+                        text.push('\n');
+                    }
+                }
+            }
+        }
+    }
+    text
+}
+
+fn is_inline(name: &str) -> bool {
+    matches!(
+        name,
+        "a" | "b"
+            | "strong"
+            | "i"
+            | "em"
+            | "u"
+            | "span"
+            | "font"
+            | "small"
+            | "big"
+            | "sub"
+            | "sup"
+            | "o:p"
+            | "abbr"
+            | "code"
+            | "s"
+            | "strike"
+            | "mark"
+            | "label"
+    )
+}
+
+/// HTML void elements, which have no closing tag.
+fn is_void(name: &str) -> bool {
+    matches!(
+        name,
+        "area"
+            | "base"
+            | "br"
+            | "col"
+            | "embed"
+            | "hr"
+            | "img"
+            | "input"
+            | "link"
+            | "meta"
+            | "source"
+            | "track"
+            | "wbr"
+    )
+}
+
+fn escape_html(text: &str, out: &mut String) {
+    for c in text.chars() {
+        match c {
+            '&' => out.push_str("&amp;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            '"' => out.push_str("&quot;"),
+            _ => out.push(c),
+        }
+    }
+}
+
+fn push_open_tag(el: &scraper::node::Element, out: &mut String) {
+    out.push('<');
+    out.push_str(el.name());
+    for (key, val) in el.attrs() {
+        out.push(' ');
+        out.push_str(key);
+        out.push_str("=\"");
+        escape_html(val, out);
+        out.push('"');
+    }
+    out.push('>');
+}
+
+/// One message of an Outlook thread: its header and its HTML.
+struct OutlookSegment {
+    sender: String,
+    timestamp: Option<String>,
+    html: String,
+}
+
+/// Split the document at each Outlook reply header outside a blockquote,
+/// and turn the HTML below each header, up to the next one, into a thread
+/// message, oldest first.
+///
+/// The walk is iterative, so deep HTML cannot overflow its stack, and each
+/// node is written once: an element open when a header splits it is not
+/// reopened in the next segment, so deep nesting stays linear.
+fn outlook_thread_messages(document: &Html, links: LinkMode) -> Vec<ThreadMessage> {
+    let mut segments: Vec<OutlookSegment> = Vec::new();
+    // The elements the walk is inside, each with the segment its open tag
+    // went to, so its closing tag goes to the same one.
+    let mut open: Vec<(ego_tree::NodeId, Option<usize>)> = Vec::new();
+    // The subtree being skipped: a header, or a quote the blockquote path
+    // reads (an attributed blockquote, a Gmail attribution line).
+    let mut skipping: Option<ego_tree::NodeId> = None;
+    let mut inside_blockquote = 0usize;
+
+    for edge in document.tree.root().traverse() {
+        match edge {
+            ego_tree::iter::Edge::Open(node) => {
+                if skipping.is_some() {
+                    continue;
+                }
+                match node.value() {
+                    Node::Text(text) => {
+                        if let Some(segment) = segments.last_mut() {
+                            escape_html(text, &mut segment.html);
+                        }
+                    }
+                    Node::Element(el) => {
+                        let is_blockquote = el.name() == "blockquote";
+                        if is_blockquote {
+                            inside_blockquote += 1;
+                        }
+                        if !segments.is_empty() {
+                            let read_elsewhere = el.classes().any(|c| c == "gmail_attr")
+                                || (is_blockquote
+                                    && scraper::ElementRef::wrap(node).is_some_and(|bq| {
+                                        find_attribution_for_blockquote(document, &bq).is_some()
+                                    }));
+                            if read_elsewhere {
+                                skipping = Some(node.id());
+                                continue;
+                            }
+                        }
+                        if inside_blockquote == 0 {
+                            if let Some((sender, timestamp)) = outlook_header(node) {
+                                segments.push(OutlookSegment {
+                                    sender,
+                                    timestamp,
+                                    html: String::new(),
+                                });
+                                skipping = Some(node.id());
+                                continue;
+                            }
+                        }
+                        let current = segments.len().checked_sub(1);
+                        if let Some(segment) = segments.last_mut() {
+                            push_open_tag(el, &mut segment.html);
+                        }
+                        if !is_void(el.name()) {
+                            open.push((node.id(), current));
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            ego_tree::iter::Edge::Close(node) => {
+                if skipping.is_some_and(|id| id != node.id()) {
+                    continue;
+                }
+                let was_skipped = skipping.take().is_some();
+                if let Node::Element(el) = node.value() {
+                    if el.name() == "blockquote" {
+                        inside_blockquote = inside_blockquote.saturating_sub(1);
+                    }
+                    if was_skipped {
+                        continue;
+                    }
+                    if open.last().is_some_and(|(id, _)| *id == node.id()) {
+                        let opened_in = open.pop().and_then(|(_, segment)| segment);
+                        let current = segments.len().checked_sub(1);
+                        if opened_in.is_some() && opened_in == current {
+                            if let Some(segment) = segments.last_mut() {
+                                segment.html.push_str("</");
+                                segment.html.push_str(el.name());
+                                segment.html.push('>');
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // Each segment's text ends where the next header starts, so a rule left
+    // above that header (Outlook on the web's <hr>) is cut with it.
+    let mut messages: Vec<ThreadMessage> = segments
+        .into_iter()
+        .filter_map(|segment| {
+            let linked = html_to_linked_markdown(&segment.html, links);
+            let markdown = linked.markdown();
+            let (body, _sig) = signature::extract_signature(strip_trailing_rule(&markdown));
+            let body = collapse_empty_lines(&trim_whitespace_lines(body.trim()));
+            let body = linked.with_targets(body.trim(), 0);
+            (!body.is_empty()).then_some(ThreadMessage {
+                sender: segment.sender,
+                timestamp: segment.timestamp,
+                body,
+            })
+        })
+        .collect();
+    // The first header quotes the most recent message.
     messages.reverse();
     messages
 }
@@ -274,6 +656,52 @@ mod tests {
         let (sender, ts) = parse_attribution(text);
         assert_eq!(sender, "Max Mustermann <test@example.com>");
         assert_eq!(ts, Some("2026-02-27T09:16:00".to_string()));
+    }
+
+    #[test]
+    fn test_parse_outlook_time() {
+        for (sent, expected) in [
+            (
+                "Friday, November 6, 2026 2:05 PM",
+                Some("2026-11-06T14:05:00"),
+            ),
+            (
+                "Thursday, November 5, 2026 12:40 AM",
+                Some("2026-11-05T00:40:00"),
+            ),
+            (
+                "Thursday, November 5, 2026 12:40 PM",
+                Some("2026-11-05T12:40:00"),
+            ),
+            ("06 November 2026 14:05", Some("2026-11-06T14:05:00")),
+            (
+                "Montag, 2. Dezember 2026 10:15",
+                Some("2026-12-02T10:15:00"),
+            ),
+            ("lundi 2 décembre 2026 10:15", Some("2026-12-02T10:15:00")),
+            (
+                "lunes, 2 de diciembre de 2026 10:15",
+                Some("2026-12-02T10:15:00"),
+            ),
+            ("mar., 2 de dic. de 2026 10:15", Some("2026-12-02T10:15:00")),
+            ("mar. 2 déc. 2026 10:15", Some("2026-12-02T10:15:00")),
+            (
+                "Monday, December 2, 2026 at 10:15",
+                Some("2026-12-02T10:15:00"),
+            ),
+            (
+                "Saturday, February 29, 2028 10:00",
+                Some("2028-02-29T10:00:00"),
+            ),
+            ("Friday, February 31, 2026 10:00", None),
+            ("12/02/2026 10:15", None),
+            ("Monday, December 2, 2026", None),
+            ("Monday, December 2, 2026 13:15 PM", None),
+            ("Monday, December 40, 2026 10:15", None),
+            ("", None),
+        ] {
+            assert_eq!(parse_outlook_time(sent).as_deref(), expected, "{sent}");
+        }
     }
 
     #[test]
