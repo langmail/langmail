@@ -2,13 +2,15 @@
 //! overflow the stack of a later stage (issue #120).
 //!
 //! `htmd` converts HTML to Markdown with one recursive call per nesting level
-//! (its element handlers call `walk_children`; not yet reported to
-//! letmutex/htmd, the report is drafted in the PR for #120), and so does the
-//! HTML walk in `thread.rs`. In a debug
-//! build htmd aborts with a stack overflow at about 650 nested `<div>`s on a
-//! 2 MiB thread stack, the default for spawned threads; release builds at
-//! about 2,500. scraper's parser and `Html::html()` serializer are iterative
-//! and stand far deeper nesting, so [`flatten`] works on scraper's tree.
+//! (its element handlers call `walk_children`; reported upstream as
+//! <https://github.com/letmutex/htmd/issues/174>), and so does the HTML walk
+//! in `thread.rs`. In a debug build htmd 0.5 aborts with a stack overflow at
+//! about 650 nested `<div>`s on a 2 MiB thread stack, the default for spawned
+//! threads; release builds at about 2,500. htmd 0.7.0 overflows sooner, at
+//! about 540 levels in debug and 1,400 in release, so an htmd upgrade has to
+//! re-check that [`MAX_DEPTH`] still fits. scraper's parser and `Html::html()`
+//! serializer are iterative and stand far deeper nesting, so [`flatten`] works
+//! on scraper's tree.
 //!
 //! html5ever's tree builder is quadratic in the nesting depth, though: each
 //! start tag scans the stack of open elements for a `<p>` to close, so
