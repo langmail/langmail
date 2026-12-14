@@ -16,6 +16,8 @@ use selectors::context::SelectorCaches;
 
 use crate::stylesheet::{strip_css_comments, Declaration, StyleSheet};
 
+use crate::depth;
+
 /// What a background or text colour resolves to, as far as hiding goes.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Shade {
@@ -50,7 +52,8 @@ enum FontSize {
     InheritedZero,
 }
 
-const UNRENDERED: &[&str] = &["script", "style", "template", "head", "title", "noscript"];
+pub(crate) const UNRENDERED: &[&str] =
+    &["script", "style", "template", "head", "title", "noscript"];
 
 /// The value a property takes where a conditional rule (inside `@media` and
 /// the like) with another value would win: every check reads it as showing
@@ -68,17 +71,23 @@ const UNCERTAIN: &str = "uncertain";
 /// nearest one is white. The style is the cascade of the inline `style`
 /// attribute and the rules of the document's `<style>` blocks.
 ///
-/// Returns the input unchanged when nothing is hidden.
+/// Also caps how deeply elements nest ([`depth`]), so that no later stage
+/// overflows the stack. Returns the input unchanged when nothing is hidden
+/// and nothing nests too deeply.
 pub(crate) fn strip_hidden(html: &str) -> String {
-    let mut doc = Html::parse_document(html);
+    let html = depth::limit_open_tags(html);
+    let mut doc = Html::parse_document(&html);
     let hidden = hidden_nodes(&doc);
-    if hidden.is_empty() {
-        return html.to_string();
-    }
-    for id in hidden {
-        if let Some(mut node) = doc.tree.get_mut(id) {
+    for id in &hidden {
+        if let Some(mut node) = doc.tree.get_mut(*id) {
             node.detach();
         }
+    }
+    // After hidden detection, which needs the full tree to see hidden text
+    // nested past the cap.
+    let flattened = depth::flatten(&mut doc);
+    if hidden.is_empty() && !flattened {
+        return html.into_owned();
     }
     doc.html()
 }
