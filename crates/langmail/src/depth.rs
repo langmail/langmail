@@ -155,6 +155,130 @@ const STRUCTURAL: &[&[u8]] = &[
     b"title",
 ];
 
+/// What an end tag does to the stack of open elements.
+enum EndTag {
+    /// The parser ignores it.
+    Ignored,
+    /// It closes the element at this index and everything above it.
+    Closes(usize),
+    /// Not found among the innermost [`IMPLIED_WINDOW`] elements.
+    Unknown,
+}
+
+/// Elements the parser treats as special: an end tag of any other name
+/// (`</span>`) is ignored once its search for an element of that name
+/// reaches one of them.
+const SPECIAL: &[&[u8]] = &[
+    b"address",
+    b"applet",
+    b"area",
+    b"article",
+    b"aside",
+    b"base",
+    b"basefont",
+    b"bgsound",
+    b"blockquote",
+    b"body",
+    b"br",
+    b"button",
+    b"caption",
+    b"center",
+    b"col",
+    b"colgroup",
+    b"dd",
+    b"details",
+    b"dir",
+    b"div",
+    b"dl",
+    b"dt",
+    b"embed",
+    b"fieldset",
+    b"figcaption",
+    b"figure",
+    b"footer",
+    b"form",
+    b"frame",
+    b"frameset",
+    b"h1",
+    b"h2",
+    b"h3",
+    b"h4",
+    b"h5",
+    b"h6",
+    b"head",
+    b"header",
+    b"hgroup",
+    b"hr",
+    b"html",
+    b"iframe",
+    b"img",
+    b"input",
+    b"keygen",
+    b"li",
+    b"link",
+    b"listing",
+    b"main",
+    b"marquee",
+    b"menu",
+    b"meta",
+    b"nav",
+    b"noembed",
+    b"noframes",
+    b"noscript",
+    b"object",
+    b"ol",
+    b"p",
+    b"param",
+    b"plaintext",
+    b"pre",
+    b"script",
+    b"search",
+    b"section",
+    b"select",
+    b"source",
+    b"style",
+    b"summary",
+    b"table",
+    b"tbody",
+    b"td",
+    b"template",
+    b"textarea",
+    b"tfoot",
+    b"th",
+    b"thead",
+    b"title",
+    b"tr",
+    b"track",
+    b"ul",
+    b"wbr",
+    b"xmp",
+];
+
+/// Finds the element the end tag `name` closes as the parser does: special
+/// and formatting elements only within their scope, which [`STRUCTURAL`]
+/// elements bound (and `<ul>`/`<ol>` for `</li>`, `<button>` for `</p>`),
+/// any other element only up to the first [`SPECIAL`] one.
+fn end_tag_target(stack: &[Open], name: &[u8]) -> EndTag {
+    let scoped = SPECIAL.contains(&name) || FORMATTING.contains(&name);
+    let window = stack.len().saturating_sub(IMPLIED_WINDOW);
+    for (at, o) in stack.iter().enumerate().skip(window).rev() {
+        let n = o.name.as_slice();
+        if n == name {
+            return EndTag::Closes(at);
+        }
+        let stops = STRUCTURAL.contains(&n)
+            || if scoped {
+                (name == b"li" && matches!(n, b"ul" | b"ol")) || (name == b"p" && n == b"button")
+            } else {
+                SPECIAL.contains(&n)
+            };
+        if stops {
+            return EndTag::Ignored;
+        }
+    }
+    EndTag::Unknown
+}
+
 /// Formatting elements: the parser reopens one left open around later text,
 /// and rearranges misnested ones (the adoption agency algorithm), so it may
 /// end an element at another place than its end tag. Dropping one alone
@@ -269,23 +393,23 @@ pub(crate) fn limit_open_tags(html: &str) -> Cow<'_, str> {
             if !counts.is_open(&name) {
                 continue;
             }
-            let mut popped = Vec::new();
-            while let Some(top) = stack.pop() {
-                counts.close(&top);
-                let matched = top.name == name;
-                popped.push(top);
-                if matched {
-                    break;
-                }
-            }
-            let Some((matched, above)) = popped.split_last() else {
-                continue;
+            let (at, certain) = match end_tag_target(&stack, &name) {
+                EndTag::Ignored => continue,
+                EndTag::Closes(at) => (at, true),
+                // Past the window: pop to the innermost element of that name.
+                EndTag::Unknown => match stack.iter().rposition(|o| o.name == name) {
+                    Some(at) => (at, false),
+                    None => continue,
+                },
             };
-            // The parser ignores an end tag whose element is outside its
-            // scope, and rearranges misnested formatting elements.
-            let rearranged = above
-                .iter()
-                .any(|o| STRUCTURAL.contains(&o.name.as_slice()))
+            let popped: Vec<Open> = stack.drain(at..).collect();
+            for o in &popped {
+                counts.close(o);
+            }
+            let (matched, above) = popped.split_first().expect("at < len");
+            // The parser rearranges misnested formatting elements (the
+            // adoption agency algorithm).
+            let rearranged = !certain
                 || (FORMATTING.contains(&name.as_slice())
                     && above
                         .iter()
@@ -312,7 +436,7 @@ pub(crate) fn limit_open_tags(html: &str) -> Cow<'_, str> {
                 continue;
             }
             if rearranged {
-                if let Some(o) = above.iter().rfind(|o| o.dropped) {
+                if let Some(o) = popped.iter().find(|o| o.dropped) {
                     // The parser may end it elsewhere, so its end tag may
                     // still come.
                     cut = Some(o.start);

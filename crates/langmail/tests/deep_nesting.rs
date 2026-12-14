@@ -160,9 +160,52 @@ fn escaped_markup_in_a_quote_is_not_parsed_as_nesting() {
 #[test]
 fn nesting_the_pre_pass_cannot_count_is_capped_too() {
     // `</div>` does not close a `<div>` outside an `<object>`, so each
-    // repetition nests two levels deeper.
-    let out = run(format!("{}<p>x</p>", "<div><object></div>".repeat(5_000)));
+    // repetition nests 72 levels deeper; the pre-pass looks for the
+    // `<object>` only among the innermost 64 open elements.
+    let out = run(format!(
+        "{}<p>x</p>",
+        format!("<div><object>{}</div>", "<span>".repeat(70)).repeat(100)
+    ));
     assert!(out.body.contains('x'), "body: {:?}", out.body);
+}
+
+#[test]
+fn end_tags_the_parser_ignores_do_not_count_as_closing() {
+    // Each `</div>` is ignored inside the `<object>`, so this nests 10,000
+    // levels deep and returns quickly.
+    let out = run(format!("<p>a</p>{}", "<div><object></div>".repeat(5_000)));
+    assert!(out.body.contains('a'), "body: {:?}", out.body);
+    // Each `</span>` is ignored at the `<div>`.
+    let started = std::time::Instant::now();
+    let out = run(format!(
+        "<p>a</p>{}",
+        "<span class=\"a\"><div class=\"a\"></span>".repeat(20_000)
+    ));
+    assert!(out.body.contains('a'), "body: {:?}", out.body);
+    let limit = if cfg!(debug_assertions) { 5_000 } else { 500 };
+    assert!(started.elapsed() < std::time::Duration::from_millis(limit));
+}
+
+#[test]
+fn hidden_text_after_an_ignored_end_tag_stays_hidden() {
+    for html in [
+        format!(
+            "{}<div style=\"display:none\"><span><div></span></div>secret</div>",
+            "<div>".repeat(2_000)
+        ),
+        format!(
+            "{}<div style=\"display:none\"><li><ul><div></li></div></ul>secret</div>",
+            "<div>".repeat(2_000)
+        ),
+        format!(
+            "{}<span style=\"display:none\"><div></span>secret</div></span>",
+            "<div class=\"a\">".repeat(2_500)
+        ),
+    ] {
+        let out = run(format!("<p>before</p>{html}"));
+        assert!(out.body.contains("before"), "body: {:?}", out.body);
+        assert!(!out.body.contains("secret"), "body: {:?}", out.body);
+    }
 }
 
 fn nested_with(depth: usize, start_tag: &str, inner: &str) -> String {
