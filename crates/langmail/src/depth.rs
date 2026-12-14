@@ -357,10 +357,10 @@ pub(crate) fn limit_open_tags(html: &str) -> Cow<'_, str> {
     let mut skip: Option<Skip> = None;
     // Everything from here to the end of the input goes.
     let mut cut: Option<usize> = None;
-    // Every `<style>` block: their rules apply to the whole document, so
-    // dropping one could show text it hides elsewhere. Those inside what
-    // goes are kept.
-    let mut styles: Vec<(usize, usize)> = Vec::new();
+    // Every `<style>` block, with where its end tag ends if it has one:
+    // their rules apply to the whole document, so dropping one could show
+    // text it hides elsewhere. Those inside what goes are kept.
+    let mut styles: Vec<(usize, Option<usize>)> = Vec::new();
     let mut i = 0;
 
     while let Some(offset) = memchr(b'<', &bytes[i..]) {
@@ -396,13 +396,20 @@ pub(crate) fn limit_open_tags(html: &str) -> Cow<'_, str> {
         if cut.is_some() {
             // Everything from here goes, except `<style>` blocks, which the
             // rest of the document still needs.
-            if !is_end && name == b"plaintext" {
+            if !is_end && name == b"plaintext" && counts.foreign == 0 {
                 break;
             }
-            if !is_end && RAW_TEXT.contains(&name.as_slice()) {
+            if name == b"svg" || name == b"math" {
+                if is_end {
+                    counts.foreign = counts.foreign.saturating_sub(1);
+                } else if !tag.self_closing {
+                    counts.foreign += 1;
+                }
+            }
+            if !is_end && RAW_TEXT.contains(&name.as_slice()) && counts.foreign == 0 {
                 let end = find_end_tag(bytes, tag.end, &name);
                 if name == b"style" {
-                    styles.push((start, end.unwrap_or(html.len())));
+                    styles.push((start, end));
                 }
                 match end {
                     Some(end) => i = end,
@@ -479,7 +486,7 @@ pub(crate) fn limit_open_tags(html: &str) -> Cow<'_, str> {
         if RAW_TEXT.contains(&name.as_slice()) && counts.foreign == 0 {
             let end = find_end_tag(bytes, tag.end, &name);
             if name == b"style" {
-                styles.push((start, end.unwrap_or(html.len())));
+                styles.push((start, end));
             }
             match end {
                 Some(end) => i = end,
@@ -543,21 +550,49 @@ pub(crate) fn limit_open_tags(html: &str) -> Cow<'_, str> {
     if removed.is_empty() {
         return Cow::Borrowed(html);
     }
-    let mut out = String::with_capacity(html.len());
-    let mut copied = 0;
-    let mut styles = styles.into_iter().peekable();
+    // The kept `<style>` blocks go first, after a leading doctype, where the
+    // parser always reads them as style sheets: where they were dropped, an
+    // `<svg>` may be open, which would read their content as markup.
+    let mut kept = String::new();
+    let mut ranges = removed.iter().peekable();
+    for (start, end) in styles {
+        while ranges.next_if(|&&(_, e)| e <= start).is_some() {}
+        if ranges.peek().is_some_and(|&&(s, _)| s <= start) {
+            match end {
+                Some(end) => kept.push_str(&html[start..end]),
+                // Closed, so it does not take in the rest of the document.
+                None => {
+                    kept.push_str(&html[start..]);
+                    kept.push_str("\n</style>");
+                }
+            }
+        }
+    }
+    let mut out = String::with_capacity(html.len() + kept.len());
+    let mut copied = doctype_end(html);
+    out.push_str(&html[..copied]);
+    out.push_str(&kept);
     for (start, end) in removed {
         out.push_str(&html[copied..start]);
-        while let Some(&(s, e)) = styles.peek().filter(|&&(s, _)| s < end) {
-            if s >= start {
-                out.push_str(&html[s..e]);
-            }
-            styles.next();
-        }
         copied = end;
     }
     out.push_str(&html[copied..]);
     Cow::Owned(out)
+}
+
+/// Index just past a doctype that starts `html` after whitespace, or 0.
+fn doctype_end(html: &str) -> usize {
+    let trimmed = html.trim_start();
+    let at = html.len() - trimmed.len();
+    if trimmed
+        .get(..9)
+        .is_some_and(|d| d.eq_ignore_ascii_case("<!doctype"))
+    {
+        if let Some(end) = memchr(b'>', &trimmed.as_bytes()[9..]) {
+            return at + 9 + end + 1;
+        }
+    }
+    0
 }
 
 /// The counts kept alongside the stack of open elements.

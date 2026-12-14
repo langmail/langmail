@@ -392,3 +392,30 @@ fn style_rules_inside_dropped_nesting_still_hide_text_elsewhere() {
         assert!(!out.body.contains("secret"), "body: {:?}", out.body);
     }
 }
+
+#[test]
+fn kept_style_blocks_are_not_read_as_markup() {
+    // The cut falls inside the `<svg>`; the `<div>` breaks out of it, so in
+    // the original the `<style>` holds CSS text, never a paragraph.
+    let html = format!(
+        "<p>before</p><svg>{}<g class=\"x\"><a></g><div><style><p>secret</p></style>",
+        "<g class=\"a\">".repeat(2_500)
+    );
+    let out = run(html);
+    assert!(out.body.contains("before"), "body: {:?}", out.body);
+    assert!(!out.body.contains("secret"), "body: {:?}", out.body);
+}
+
+#[test]
+fn an_unterminated_kept_style_does_not_bring_back_deep_nesting() {
+    let html = format!(
+        "<p>before</p><svg>{}<g class=\"x\"><a></g><div><style>.h {{ }}{}<p>x</p>",
+        "<g class=\"a\">".repeat(2_500),
+        "<div>".repeat(100_000)
+    );
+    let started = std::time::Instant::now();
+    let out = run(html);
+    assert!(out.body.contains("before"), "body: {:?}", out.body);
+    let limit = if cfg!(debug_assertions) { 5_000 } else { 500 };
+    assert!(started.elapsed() < std::time::Duration::from_millis(limit));
+}
