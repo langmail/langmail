@@ -185,3 +185,18 @@ fn test_forward_not_repeated_in_thread_history() {
         assert!(out.thread_messages.is_empty(), "{:?}", out.thread_messages);
     }
 }
+
+#[test]
+fn test_truncated_forward_stays_in_thread_history() {
+    let options = PreprocessOptions {
+        max_body_length: 25,
+        ..Default::default()
+    };
+    let out = preprocess_with_options(OUTLOOK_EN, &options).unwrap();
+    assert!(!out.body.contains("IBAN"));
+    assert!(
+        out.thread_messages.iter().any(|m| m.body.contains("IBAN")),
+        "{:?}",
+        out.thread_messages
+    );
+}
