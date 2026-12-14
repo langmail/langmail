@@ -250,11 +250,12 @@ except ParseError as e:
 - **Gmail**: `On <date>, <name> <email> wrote:`
 - **Outlook**: `-----Original Message-----` and `From: ... Sent: ...`
 - **Apple Mail**: `On <date>, at <time>, <name> wrote:`
-- **Forwarded**: `-------- Forwarded Message --------`
 - **German**: `Am <date> schrieb <name>:`, Outlook's `Von: ... Gesendet: ...` and `-----Ursprüngliche Nachricht-----`
 - **French**: `Le <date>, <name> a écrit :`, Outlook's `De : ... Envoyé : ...` and `-----Message d'origine-----`
 - **Spanish**: `El <date>, <name> escribió:`, Outlook's `De: ... Enviado el: ...` and `-----Mensaje original-----`
 - **Generic**: `> ` prefixed quote lines
+
+A forwarded email is not a quote: it stays in the body whole, inline or attached as an `.eml`. Outlook writes the same header above a forward as above a reply, so there the `FW:`/`WG:`/`TR:`/`RV:` subject tells them apart.
 
 ## License
 

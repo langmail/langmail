@@ -45,6 +45,13 @@ impl LinkedMarkdown {
         }
     }
 
+    /// `self` followed by `other`, with the targets of both.
+    pub fn append(mut self, other: Self) -> Self {
+        self.marked.push_str(&other.marked);
+        self.targets.extend(other.targets);
+        self
+    }
+
     /// The Markdown as [`LinkMode::Drop`] renders it.
     pub fn markdown(&self) -> String {
         self.marked.chars().filter(|&c| c != LINK_MARK).collect()

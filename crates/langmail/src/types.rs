@@ -52,7 +52,8 @@ pub struct CallToAction {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ProcessedEmail {
-    /// The cleaned email body text, with quotes and signature removed.
+    /// The cleaned email body text, with quotes and signature removed. A
+    /// forwarded email, inline or attached as an `.eml`, stays whole.
     pub body: String,
 
     /// Email subject line.

@@ -14,9 +14,10 @@ use regex::Regex;
 /// - Generic: "> " prefixed lines
 /// - Various localized patterns (German, French, Spanish)
 ///
-/// Forwarded messages are intentionally NOT matched here. Unlike quoted
-/// replies (which repeat already-seen content), a forwarded message carries
-/// new information and must be preserved for LLM consumption.
+/// Outlook writes the same header above a forwarded message, so a match only
+/// cuts when [`is_forward`] says it is not one. Unlike quoted replies (which
+/// repeat already-seen content), a forwarded message carries new information
+/// and must be preserved for LLM consumption.
 static QUOTE_HEADERS: Lazy<Vec<Regex>> = Lazy::new(|| {
     [
         // Gmail / generic: "On <date>, <name> wrote:"
@@ -100,17 +101,103 @@ static FORWARD_SEPARATOR: Lazy<Regex> = Lazy::new(|| {
     .expect("valid regex")
 });
 
-/// Where the first "From:"/"Date:" reply header starts, skipping the ones a
-/// forward separator introduces and the ones without a subject line.
-fn first_date_reply_header(body: &str) -> Option<usize> {
-    DATE_REPLY_HEADERS
+/// Subject prefixes of a forwarded message: "Fwd:", "FW:", German "WG:",
+/// French "TR:" and Spanish "RV:".
+static FORWARD_PREFIX: Lazy<Regex> =
+    Lazy::new(|| Regex::new(r"(?i)^\s*(?:fwd?|wg|tr|rv)\s*:").expect("valid regex"));
+
+/// Subject prefixes of a reply: "Re:" and German "AW:" and "Antw:".
+static REPLY_PREFIX: Lazy<Regex> =
+    Lazy::new(|| Regex::new(r"(?i)^\s*(?:re|aw|antw)\s*:").expect("valid regex"));
+
+/// Every reply and forward prefix at the start of a subject, such as the
+/// "Fwd: RE: " of "Fwd: RE: Invoice".
+static SUBJECT_PREFIXES: Lazy<Regex> = Lazy::new(|| {
+    Regex::new(r"(?i)^(?:\s*(?:fwd?|wg|tr|rv|re|aw|antw)\s*:)+").expect("valid regex")
+});
+
+/// Where a message starts that `strip_quotes` cuts at unless it is forwarded:
+/// each match of [`QUOTE_HEADERS`] and each "From:"/"Date:" header with a
+/// subject line, in order.
+fn quote_candidates(body: &str) -> Vec<usize> {
+    let mut starts: Vec<usize> = QUOTE_HEADERS
         .iter()
-        .filter_map(|pattern| {
-            pattern.find_iter(body).map(|m| m.start()).find(|&start| {
-                has_subject_line(&body[start..]) && !follows_forward_separator(&body[..start])
-            })
-        })
-        .min()
+        .flat_map(|pattern| pattern.find_iter(body).map(|m| m.start()))
+        .chain(DATE_REPLY_HEADERS.iter().flat_map(|pattern| {
+            pattern
+                .find_iter(body)
+                .map(|m| m.start())
+                .filter(|&start| has_subject_line(&body[start..]))
+        }))
+        .collect();
+    starts.sort_unstable();
+    starts.dedup();
+    starts
+}
+
+/// Whether the message whose header starts at `start` was forwarded rather
+/// than quoted in a reply. A forward separator (Gmail, Apple Mail,
+/// Thunderbird) above or on the header's first line says so. Outlook writes
+/// the same header for both, so there the subject decides: the header's own
+/// subject starts with a forward prefix, or the email's `subject` does and
+/// names the same message. An email whose subject is a reply quotes, so only
+/// a separator makes its header a forward.
+fn is_forward(body: &str, start: usize, subject: Option<&str>) -> bool {
+    let mut header = body[start..]
+        .lines()
+        .map(unquote)
+        .filter(|line| !line.trim().is_empty());
+    if follows_forward_separator(&body[..start])
+        || header
+            .next()
+            .is_some_and(|line| FORWARD_SEPARATOR.is_match(line))
+    {
+        return true;
+    }
+    if subject.is_some_and(|s| REPLY_PREFIX.is_match(s)) {
+        return false;
+    }
+    let Some(own) = header
+        .take(SUBJECT_LOOKAHEAD_LINES + 1)
+        .find_map(subject_value)
+    else {
+        return false;
+    };
+    FORWARD_PREFIX.is_match(own)
+        || subject.is_some_and(|s| FORWARD_PREFIX.is_match(s) && same_subject(s, own))
+}
+
+/// The value of a subject line, without the bold marks around its label.
+fn subject_value(line: &str) -> Option<&str> {
+    SUBJECT_LINE
+        .find(line)
+        .map(|m| line[m.end()..].trim_start_matches(['*', ' ', '\t', '\u{A0}', '\u{202F}']))
+}
+
+fn same_subject(a: &str, b: &str) -> bool {
+    let normalize = |s: &str| {
+        SUBJECT_PREFIXES
+            .replace(s, "")
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ")
+            .to_lowercase()
+    };
+    let a = normalize(a);
+    !a.is_empty() && a == normalize(b)
+}
+
+/// Whether the `>` quote starting at `start` goes on from a `>` quote above,
+/// with only blank lines between them.
+fn continues_quote(body: &str, start: usize) -> bool {
+    let is_quoted = |line: Option<&str>| line.is_some_and(|l| l.trim_start().starts_with('>'));
+    is_quoted(body[start..].lines().find(|l| !l.trim().is_empty()))
+        && is_quoted(body[..start].lines().rev().find(|l| !l.trim().is_empty()))
+}
+
+/// A line without the `>` marks and spaces that quote it.
+fn unquote(line: &str) -> &str {
+    line.trim_start_matches(['>', ' ', '\t'])
 }
 
 fn has_subject_line(header: &str) -> bool {
@@ -126,6 +213,7 @@ fn follows_forward_separator(before: &str) -> bool {
     before
         .lines()
         .rev()
+        .map(unquote)
         .find(|line| !line.trim().is_empty())
         .is_some_and(|line| FORWARD_SEPARATOR.is_match(line))
 }
@@ -133,20 +221,27 @@ fn follows_forward_separator(before: &str) -> bool {
 /// Strip quoted reply content from an email body.
 ///
 /// Returns just the new/original content from the most recent message,
-/// removing quoted text from previous messages in the thread.
+/// removing quoted text from previous messages in the thread. A forwarded
+/// message is new content and stays (see [`strip_quotes_with_subject`]).
+#[cfg(test)]
 pub fn strip_quotes(body: &str) -> String {
-    let mut earliest_quote_start = body.len();
+    strip_quotes_with_subject(body, None)
+}
 
-    for pattern in QUOTE_HEADERS.iter() {
-        if let Some(m) = pattern.find(body) {
-            if m.start() < earliest_quote_start {
-                earliest_quote_start = m.start();
-            }
-        }
-    }
-    if let Some(start) = first_date_reply_header(body) {
-        earliest_quote_start = earliest_quote_start.min(start);
-    }
+/// [`strip_quotes`], told the email's subject, which tells an Outlook
+/// forward from an Outlook reply when the header below does not.
+pub fn strip_quotes_with_subject(body: &str, subject: Option<&str>) -> String {
+    // Apple Mail quotes a forward in several `>` blocks; one that goes on
+    // from a forward above is part of it.
+    let mut previous_forward = false;
+    let earliest_quote_start = quote_candidates(body)
+        .into_iter()
+        .find(|&start| {
+            previous_forward = is_forward(body, start, subject)
+                || (previous_forward && continues_quote(body, start));
+            !previous_forward
+        })
+        .unwrap_or(body.len());
 
     if earliest_quote_start == body.len() {
         return body.to_string();
@@ -175,6 +270,24 @@ pub fn strip_quotes(body: &str) -> String {
     }
 
     strip_trailing_rule(&body[..earliest_quote_start]).to_string()
+}
+
+/// Where the first forwarded message in `body` starts: at a forward separator
+/// line, or at a header [`is_forward`] takes for a forward. Everything from
+/// there on is the forwarded message, which signature and footer stripping
+/// leave alone: its signature and footer are part of what was forwarded.
+pub fn forward_start(body: &str, subject: Option<&str>) -> Option<usize> {
+    let mut offset = 0;
+    let separator = body.split_inclusive('\n').find_map(|line| {
+        let start = offset;
+        offset += line.len();
+        FORWARD_SEPARATOR.is_match(unquote(line)).then_some(start)
+    });
+    let header = quote_candidates(body)
+        .into_iter()
+        .take_while(|&start| separator.is_none_or(|s| start < s))
+        .find(|&start| is_forward(body, start, subject));
+    header.or(separator)
 }
 
 /// Drop a horizontal rule left at the end of the text once the quote below it
@@ -421,6 +534,109 @@ mod tests {
     fn test_from_without_date_kept() {
         let body = "From: Leeds to London\nis a long way.\n\nDate: tomorrow\n";
         assert_eq!(strip_quotes(body), body);
+    }
+
+    #[test]
+    fn test_outlook_forward_prefix_kept() {
+        for (from, sent, subject) in [
+            ("From:", "Sent:", "Subject: FW: Invoice"),
+            ("From:", "Sent:", "Subject: Fwd: Invoice"),
+            ("Von:", "Gesendet:", "Betreff: WG: Rechnung"),
+            ("De :", "Envoyé :", "Objet : TR: Facture"),
+            ("De:", "Enviado el:", "Asunto: RV: Factura"),
+            ("**From:**", "**Sent:**", "**Subject:** FW: Invoice"),
+            ("From:", "Date:", "Subject: FW: Invoice"),
+        ] {
+            let body = format!("Is this real?\n\n{from} Bank <security@bank.example>\n{sent} Sunday\nTo: Jane\n{subject}\n\nIBAN DE89\n");
+            assert_eq!(strip_quotes(&body), body);
+        }
+    }
+
+    #[test]
+    fn test_original_message_forward_kept() {
+        let body = "FYI\n\n-----Original Message-----\nFrom: Bank\nSent: Sunday\nSubject: FW: Invoice\n\nIBAN DE89\n";
+        assert_eq!(strip_quotes(body), body);
+    }
+
+    #[test]
+    fn test_email_subject_decides_outlook_forward() {
+        let body = "Is this real?\n\nFrom: Bank <security@bank.example>\nSent: Sunday\nTo: Jane\nSubject: Account locked\n\nIBAN DE89\n";
+        // Forwarding the message the header names keeps it.
+        for subject in [
+            "FW: Account locked",
+            "Fwd:  account LOCKED",
+            "WG: RE: Account locked",
+        ] {
+            assert_eq!(strip_quotes_with_subject(body, Some(subject)), body);
+        }
+        // Another subject, a reply, or no subject: the header is a quote.
+        for subject in [
+            Some("FW: Lunch"),
+            Some("RE: Account locked"),
+            Some("Account locked"),
+            None,
+        ] {
+            assert_stripped_with(body, subject, "Is this real?", "IBAN");
+        }
+    }
+
+    #[test]
+    fn test_reply_to_forward_stripped() {
+        let body = "Thanks, we will look into it.\n\nFrom: Jane\nSent: Monday\nSubject: FW: Account locked\n\nIs this real?\n";
+        assert_stripped_with(
+            body,
+            Some("RE: FW: Account locked"),
+            "Thanks",
+            "Is this real?",
+        );
+    }
+
+    #[test]
+    fn test_quoted_forward_kept() {
+        // A forward quoted with `>`, below a separator or under the
+        // email's forward subject, and in several `>` blocks.
+        let separated = "Look.\n\n> Begin forwarded message:\n\n> From: Bank\n> Date: Sunday\n> Subject: Locked\n\n> IBAN DE89\n> Tel 1234567\n";
+        assert_eq!(strip_quotes(separated), separated);
+        let headed = "Look.\n\n> From: Bank\n> Date: Sunday\n> Subject: Locked\n>\n> IBAN DE89\n";
+        assert_eq!(
+            strip_quotes_with_subject(headed, Some("Fwd: Locked")),
+            headed
+        );
+        assert_stripped(headed, "Look.", "IBAN");
+    }
+
+    #[test]
+    fn test_reply_quote_after_quoted_forward_text_still_cut() {
+        // A `>` block below a forward that does not go on from it is still
+        // a quote.
+        let body = "FYI\n\n> Begin forwarded message:\n>\n> From: Bank\n> Subject: Locked\n\nIBAN DE89\n\n> Old question\n> More\n";
+        assert_stripped(body, "IBAN DE89", "Old question");
+    }
+
+    #[test]
+    fn test_forward_start() {
+        let gmail = "Hi\n\nBest,\nJane\n\n---------- Forwarded message ---------\nFrom: Bank\n";
+        assert_eq!(forward_start(gmail, None), gmail.find("-------"));
+        let outlook = "Hi\n\nVon: Bank\nGesendet: Sonntag\nBetreff: WG: Konto\n\nText\n";
+        assert_eq!(forward_start(outlook, None), outlook.find("Von:"));
+        let reply = "Hi\n\nVon: Bank\nGesendet: Sonntag\nBetreff: Konto\n\nText\n";
+        assert_eq!(forward_start(reply, Some("AW: Konto")), None);
+        assert_eq!(
+            forward_start("Thanks for the forwarded message.\n", None),
+            None
+        );
+    }
+
+    fn assert_stripped_with(body: &str, subject: Option<&str>, kept: &str, cut: &str) {
+        let result = strip_quotes_with_subject(body, subject);
+        assert!(
+            result.contains(kept),
+            "{kept:?} missing from {result:?} ({subject:?})"
+        );
+        assert!(
+            !result.contains(cut),
+            "{cut:?} left in {result:?} ({subject:?})"
+        );
     }
 
     #[test]

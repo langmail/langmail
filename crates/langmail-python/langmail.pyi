@@ -137,7 +137,8 @@ class ProcessedEmail:
 
     @property
     def body(self) -> str:
-        """The cleaned email body text, with quotes and signature removed."""
+        """The cleaned email body text, with quotes and signature removed. A
+        forwarded email, inline or attached as an `.eml`, stays whole."""
     @property
     def subject(self) -> Optional[str]:
         """Email subject line."""

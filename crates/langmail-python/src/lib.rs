@@ -101,7 +101,8 @@ impl LlmContextOptions {
 #[pyclass(module = "langmail", get_all, skip_from_py_object)]
 #[derive(Clone)]
 pub struct ProcessedEmail {
-    /// The cleaned email body text, with quotes and signature removed.
+    /// The cleaned email body text, with quotes and signature removed. A
+    /// forwarded email, inline or attached as an `.eml`, stays whole.
     pub body: String,
     /// Email subject line.
     pub subject: Option<String>,

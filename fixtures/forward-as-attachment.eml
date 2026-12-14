@@ -1,0 +1,26 @@
+From: Jane Viewer <jane.viewer@example.org>
+To: Tips <tips@example.com>
+Subject: FW: Account locked
+Date: Mon, 14 Dec 2026 10:00:00 +0100
+Message-ID: <8404930802568380914@example.org>
+MIME-Version: 1.0
+Content-Type: multipart/mixed; boundary="mix"
+
+--mix
+Content-Type: text/plain; charset=UTF-8
+
+Is this email real? The original is attached.
+
+--mix
+Content-Type: message/rfc822
+Content-Disposition: attachment; filename="Account locked.eml"
+
+From: Security Team <security@bank.example>
+To: Jane Viewer <jane.viewer@example.org>
+Subject: Account locked
+Date: Sun, 13 Dec 2026 21:12:00 +0100
+MIME-Version: 1.0
+Content-Type: text/html; charset=UTF-8
+
+<html><body><p>Dear customer,</p><p>Your account has been locked. To unlock it, transfer 49.90 EUR to<br>IBAN DE89 3704 0044 0532 0130 00<br>or call our security team on +49 30 1234567.</p><p>Your Security Team</p><p><a href="https://bank.example/unlock">Unlock your account</a></p></body></html>
+--mix--

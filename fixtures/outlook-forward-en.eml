@@ -1,0 +1,31 @@
+From: Jane Viewer <jane.viewer@example.org>
+To: Tips <tips@example.com>
+Subject: FW: Account locked
+Date: Mon, 14 Dec 2026 10:00:00 +0100
+Message-ID: <8404930802568380914@example.org>
+MIME-Version: 1.0
+Content-Type: multipart/alternative; boundary="alt"
+
+--alt
+Content-Type: text/plain; charset=UTF-8
+
+Is this email real?
+
+________________________________
+From: Security Team <security@bank.example>
+Sent: Sunday, December 13, 2026 9:12 PM
+To: Jane Viewer <jane.viewer@example.org>
+Subject: Account locked
+
+Dear customer,
+
+Your account has been locked. To unlock it, transfer 49.90 EUR to
+IBAN DE89 3704 0044 0532 0130 00
+or call our security team on +49 30 1234567.
+
+Your Security Team
+--alt
+Content-Type: text/html; charset=UTF-8
+
+<html><body><div dir="ltr">Is this email real?</div><div id="appendonsend"></div><hr style="display:inline-block;width:98%" tabindex="-1"><div id="divRplyFwdMsg" dir="ltr"><font face="Calibri, sans-serif" style="font-size:11pt"><b>From:</b> Security Team &lt;security@bank.example&gt;<br><b>Sent:</b> Sunday, December 13, 2026 9:12 PM<br><b>To:</b> Jane Viewer &lt;jane.viewer@example.org&gt;<br><b>Subject:</b> Account locked</font><div>&nbsp;</div></div><div><p>Dear customer,</p><p>Your account has been locked. To unlock it, transfer 49.90 EUR to<br>IBAN DE89 3704 0044 0532 0130 00<br>or call our security team on +49 30 1234567.</p><p>Your Security Team</p><p><a href="https://bank.example/unlock">Unlock your account</a></p></div></body></html>
+--alt--

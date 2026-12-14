@@ -137,25 +137,8 @@ pub fn preprocess_with_options(
         .as_text_list()
         .map(|list| list.iter().map(|s| s.to_string()).collect());
 
-    // Clean the HTML once: body conversion, CTA and thread extraction all
-    // read the same copy.
-    let raw_html: Option<String> = if has_html_part(&message) {
-        message.body_html(0).map(|h| clean_html(&h))
-    } else {
-        None
-    };
-
-    // Extract body: prefer HTML (richer content), fall back to plain text
-    let raw_body = match raw_html.as_deref() {
-        Some(html) => html::html_to_linked_markdown(html, options.links),
-        None => html::LinkedMarkdown::text(
-            message
-                .body_text(0)
-                .map(|t| t.to_string())
-                .unwrap_or_default(),
-        ),
-    };
-    let raw_body = raw_body.map(clean_invisible_characters);
+    let (raw_html, raw_body) = message_body(&message, options.links);
+    let attached = attached_messages(&message, options.links, MAX_ATTACHED_DEPTH);
 
     let is_newsletter = newsletter::is_newsletter(message.headers());
 
@@ -171,8 +154,96 @@ pub fn preprocess_with_options(
         in_reply_to,
         references,
         is_newsletter,
+        attached,
         options,
     ))
+}
+
+/// How deep [`attached_messages`] follows an email attached to an attached
+/// email.
+const MAX_ATTACHED_DEPTH: usize = 3;
+
+/// The cleaned HTML of a message, if it has an HTML part, and its body as
+/// Markdown: the HTML converted, or else the plain text.
+fn message_body(
+    message: &mail_parser::Message,
+    links: LinkMode,
+) -> (Option<String>, html::LinkedMarkdown) {
+    // Clean the HTML once: body conversion, CTA and thread extraction all
+    // read the same copy.
+    let raw_html: Option<String> = if has_html_part(message) {
+        message.body_html(0).map(|h| clean_html(&h))
+    } else {
+        None
+    };
+
+    // Extract body: prefer HTML (richer content), fall back to plain text
+    let raw_body = match raw_html.as_deref() {
+        Some(html) => html::html_to_linked_markdown(html, links),
+        None => html::LinkedMarkdown::text(
+            message
+                .body_text(0)
+                .map(|t| t.to_string())
+                .unwrap_or_default(),
+        ),
+    };
+    (raw_html, raw_body.map(clean_invisible_characters))
+}
+
+/// The emails attached to `message` (`message/rfc822` parts, as Outlook's and
+/// Thunderbird's "forward as attachment" send them), each as a header block
+/// and its body, followed by the emails attached to it, down to `depth`
+/// levels. They are forwarded content, so nothing is stripped from them.
+fn attached_messages(
+    message: &mail_parser::Message,
+    links: LinkMode,
+    depth: usize,
+) -> Vec<html::LinkedMarkdown> {
+    if depth == 0 {
+        return Vec::new();
+    }
+    message
+        .attachments()
+        .filter_map(|part| part.message())
+        .flat_map(|attached| {
+            let mut header = String::from("---------- Attached message ---------\n");
+            let to = extract_addresses(attached.to())
+                .iter()
+                .map(display_address)
+                .collect::<Vec<_>>()
+                .join(", ");
+            let lines = [
+                (
+                    "From",
+                    extract_addresses(attached.from())
+                        .first()
+                        .map(display_address),
+                ),
+                ("Date", extract_date(attached)),
+                ("Subject", attached.subject().map(str::to_string)),
+                ("To", Some(to).filter(|to| !to.is_empty())),
+            ];
+            for (label, value) in lines {
+                if let Some(value) = value {
+                    let value = clean_invisible_characters(&value.replace(['\r', '\n'], " "));
+                    header.push_str(&format!("{label}: {value}\n"));
+                }
+            }
+            header.push('\n');
+            let (_, body) = message_body(attached, links);
+            std::iter::once(html::LinkedMarkdown::text(header).append(body))
+                .chain(attached_messages(attached, links, depth - 1))
+                .collect::<Vec<_>>()
+        })
+        .collect()
+}
+
+fn display_address(addr: &Address) -> String {
+    match addr.name.as_deref().filter(|n| !n.is_empty()) {
+        Some(name) if addr.email.is_empty() => name.to_string(),
+        Some(name) => format!("{name} <{}>", addr.email),
+        None => addr.email.clone(),
+    }
 }
 
 /// Preprocess an already-parsed email, bypassing the MIME parser.
@@ -216,6 +287,7 @@ pub fn preprocess_parsed(input: ParsedInput, options: &PreprocessOptions) -> Pro
         input.in_reply_to,
         input.references,
         false,
+        Vec::new(),
         options,
     )
 }
@@ -246,6 +318,7 @@ fn process_post_parse(
     in_reply_to: Option<Vec<String>>,
     references: Option<Vec<String>>,
     is_newsletter: bool,
+    attached: Vec<html::LinkedMarkdown>,
     options: &PreprocessOptions,
 ) -> ProcessedEmail {
     let primary_cta = raw_html.as_deref().and_then(cta::extract_cta);
@@ -254,22 +327,46 @@ fn process_post_parse(
 
     // Conditionally strip quoted replies
     let body = if options.strip_quotes {
-        quotes::strip_quotes(&raw_body)
+        quotes::strip_quotes_with_subject(&raw_body, subject.as_deref())
     } else {
         raw_body.clone()
     };
 
+    // A forwarded message stays whole: its signature and footer are part of
+    // what was forwarded. Only the forwarder's own text above it loses them.
+    let forward_at = quotes::forward_start(&body, subject.as_deref()).unwrap_or(body.len());
+    let (own, forwarded) = body.split_at(forward_at);
+
     // Conditionally strip the trailing footer, then the signature above it
-    let (clean_body, signature) = if options.strip_signature {
-        signature::extract_signature(&footer::strip_footer(&body))
+    let (clean_own, signature) = if options.strip_signature {
+        signature::extract_signature(&footer::strip_footer(own))
     } else {
-        (body, None)
+        (own.to_string(), None)
     };
 
-    let mut body = linked_body.with_targets(
-        &collapse_empty_lines(&trim_whitespace_lines(clean_body.trim())),
-        options.max_body_length,
-    );
+    // Each part keeps its own link targets. Attached emails come last.
+    let parts = [
+        (&linked_body, clean_own),
+        (&linked_body, forwarded.to_string()),
+    ]
+    .into_iter()
+    .chain(attached.iter().map(|a| (a, a.markdown())));
+    let mut body = String::new();
+    for (linked, text) in parts {
+        let cleaned = collapse_empty_lines(&trim_whitespace_lines(text.trim()));
+        if cleaned.is_empty() {
+            continue;
+        }
+        if !body.is_empty() {
+            body.push_str("\n\n");
+        }
+        let used = body.chars().count();
+        if options.max_body_length > 0 && used >= options.max_body_length {
+            break;
+        }
+        let budget = options.max_body_length.saturating_sub(used);
+        body.push_str(&linked.with_targets(&cleaned, budget));
+    }
 
     // Truncate to max_body_length characters (not bytes) on a char boundary
     if options.max_body_length > 0 {
@@ -302,7 +399,8 @@ fn process_post_parse(
         in_reply_to,
         references,
         signature,
-        raw_body_length: raw_body.len(),
+        raw_body_length: raw_body.len()
+            + attached.iter().map(|a| a.markdown().len()).sum::<usize>(),
         primary_cta,
         thread_messages,
         is_newsletter,
