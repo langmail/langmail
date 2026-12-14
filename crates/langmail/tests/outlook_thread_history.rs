@@ -352,3 +352,24 @@ fn deeply_nested_gmail_quotes_over_outlook_do_not_panic() {
     let out = from_html(&html);
     assert!(out.thread_messages.iter().all(|m| !m.body.is_empty()));
 }
+
+#[test]
+fn blockquote_styled_as_a_header_is_not_a_split() {
+    let out = from_html(
+        r#"<div>My reply.</div><blockquote id="divRplyFwdMsg"><p><b>From:</b> Ann &lt;ann@example.com&gt;<br><b>Sent:</b> Monday, December 2, 2026 10:15 AM</p><div>Quoted text.</div></blockquote><div>Trailing text.</div>"#,
+    );
+    assert!(out.thread_messages.is_empty(), "{:#?}", out.thread_messages);
+}
+
+#[test]
+fn quoter_signature_stays_out_of_the_newest_quoted_message() {
+    let out = from_html(
+        r#"<div>Thanks!</div><div class="gmail_quote"><div class="gmail_attr">On Wed, 2 Dec 2026 at 11:00, Bob &lt;bob@example.com&gt; wrote:</div><blockquote><div>Newest text.</div><div class="gmail_signature">Bob Example, Venue Manager</div><div id="divRplyFwdMsg"><b>From:</b> Ann &lt;ann@example.com&gt;<br><b>Sent:</b> Wednesday, December 2, 2026 10:15 AM</div><div>Oldest text.</div></blockquote></div>"#,
+    );
+    let bodies: Vec<&str> = out
+        .thread_messages
+        .iter()
+        .map(|m| m.body.as_str())
+        .collect();
+    assert_eq!(bodies, ["Oldest text.", "Newest text."]);
+}

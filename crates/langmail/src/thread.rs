@@ -527,7 +527,11 @@ fn split_at_outlook_headers(document: &Html, root: ego_tree::NodeRef<Node>) -> O
                 Node::Text(text) => escape_html(text, &mut parts[current]),
                 Node::Element(el) => {
                     let is_blockquote = el.name() == "blockquote";
+                    // The lead is a blockquote's own message, which keeps
+                    // what the blockquote path always left out of it: the
+                    // quoter's Gmail signature.
                     let read_elsewhere = el.classes().any(|c| c == "gmail_attr")
+                        || (current == 0 && el.classes().any(|c| c == "gmail_signature"))
                         || (is_blockquote
                             && scraper::ElementRef::wrap(node).is_some_and(|bq| {
                                 find_attribution_for_blockquote(document, &bq).is_some()
@@ -535,7 +539,7 @@ fn split_at_outlook_headers(document: &Html, root: ego_tree::NodeRef<Node>) -> O
                     if read_elsewhere {
                         continue;
                     }
-                    if inside_blockquote == 0 {
+                    if inside_blockquote == 0 && !is_blockquote {
                         if let Some(header) = outlook_header(node) {
                             headers.push(header);
                             parts.push(String::new());
