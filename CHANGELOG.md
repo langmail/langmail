@@ -1,6 +1,13 @@
 # Changelog
 
 All notable changes to this project will be automatically documented in this file.
+## [0.15.1] - 2026-12-14
+
+### Bug Fixes
+
+- **thread**: Split an Outlook chain quoted inside a Gmail reply into its messages (#135)([579f344](https://github.com/langmail/langmail/commit/579f344f625f2217be9aa66ee044d0822692f07d))
+- Cap HTML nesting depth so deep emails cannot overflow the stack (#127)([8f72d6b](https://github.com/langmail/langmail/commit/8f72d6bc49f7f59291d9c991e83d749faa63778b))
+- **thread**: Read US-English Gmail attributions (#132)([0c6bfa5](https://github.com/langmail/langmail/commit/0c6bfa53cb39221aec76d9141ccff964cb224188))
 ## [0.15.0] - 2026-12-14
 
 ### Bug Fixes
