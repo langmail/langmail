@@ -168,7 +168,8 @@ class ProcessedEmail:
         """Extracted signature, if found."""
     @property
     def raw_body_length(self) -> int:
-        """Length of the original body before cleaning."""
+        """Length of the original body before cleaning, attached emails
+        included."""
     @property
     def clean_body_length(self) -> int:
         """Length of the cleaned body."""

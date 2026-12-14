@@ -122,7 +122,8 @@ pub struct ProcessedEmail {
     pub references: Option<Vec<String>>,
     /// Extracted signature, if found.
     pub signature: Option<String>,
-    /// Length of the original body before cleaning.
+    /// Length of the original body before cleaning, attached emails
+    /// included.
     pub raw_body_length: usize,
     /// Length of the cleaned body.
     pub clean_body_length: usize,

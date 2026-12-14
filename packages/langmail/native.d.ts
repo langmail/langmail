@@ -214,7 +214,10 @@ export interface ProcessedEmail {
   references?: Array<string>
   /** Extracted signature, if found. */
   signature?: string
-  /** Length of the original body before cleaning. */
+  /**
+   * Length of the original body before cleaning, attached emails
+   * included.
+   */
   rawBodyLength: number
   /** Length of the cleaned body. */
   cleanBodyLength: number

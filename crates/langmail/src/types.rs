@@ -83,7 +83,8 @@ pub struct ProcessedEmail {
     /// Extracted signature, if found.
     pub signature: Option<String>,
 
-    /// Length of the original body before cleaning.
+    /// Length of the original body before cleaning, attached emails
+    /// included.
     pub raw_body_length: usize,
 
     /// Length of the cleaned body.

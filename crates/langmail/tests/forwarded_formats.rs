@@ -11,6 +11,8 @@ static APPLE_MAIL: &[u8] = include_bytes!("../../../fixtures/apple-mail-forward.
 static INLINE_QUOTED: &[u8] = include_bytes!("../../../fixtures/inline-quoted-forward.eml");
 static BELOW_SIGNOFF: &[u8] = include_bytes!("../../../fixtures/gmail-forward-below-signoff.eml");
 static ATTACHED: &[u8] = include_bytes!("../../../fixtures/forward-as-attachment.eml");
+static GMAIL_HTML: &[u8] = include_bytes!("../../../fixtures/gmail-forward-html.eml");
+static THUNDERBIRD: &[u8] = include_bytes!("../../../fixtures/thunderbird-forward-de.eml");
 static REPLY_TO_FORWARD: &[u8] = include_bytes!("../../../fixtures/outlook-reply-to-forward.eml");
 
 /// The forwarder's question and the forwarded evidence are both in `body`.
@@ -19,7 +21,7 @@ fn assert_forward_kept(body: &str, intro: &str) {
         intro,
         "security@bank.example",
         "DE89 3704 0044 0532 0130 00",
-        "+49 30 1234567",
+        "+44 20 7946 0123",
     ] {
         assert!(body.contains(kept), "{kept:?} missing, body:\n{body}");
     }
@@ -92,7 +94,7 @@ fn test_forward_as_attachment() {
     assert_forward_kept(&out.body, "The original is attached.");
     assert!(out.body.contains("Subject: Account locked"));
     assert!(out.body.contains("Date: 2026-12-13T20:12:00Z"));
-    assert!(out.body.find("The original is attached.") < out.body.find("IBAN"));
+    assert!(out.body.find("The original is attached.").unwrap() < out.body.find("IBAN").unwrap());
 }
 
 #[test]
@@ -118,6 +120,56 @@ fn test_forward_as_attachment_respects_max_body_length() {
     };
     let out = preprocess_with_options(ATTACHED, &options).unwrap();
     assert_eq!(out.body.chars().count(), 60, "body:\n{}", out.body);
+    // A limit that ends at the gap before the attached email leaves no
+    // trailing blank line.
+    let intro = "Is this email real? The original is attached.";
+    let options = PreprocessOptions {
+        max_body_length: intro.chars().count() + 2,
+        ..Default::default()
+    };
+    assert_eq!(
+        preprocess_with_options(ATTACHED, &options).unwrap().body,
+        intro
+    );
+}
+
+#[test]
+fn test_gmail_forward_html() {
+    let out = preprocess(GMAIL_HTML).unwrap();
+    assert_forward_kept(&out.body, "Is this email real?");
+}
+
+#[test]
+fn test_thunderbird_forward_html() {
+    let out = preprocess(THUNDERBIRD).unwrap();
+    assert_forward_kept(&out.body, "Ist diese Mail echt?");
+    assert!(out.body.contains("Ihr Sicherheitsteam"));
+}
+
+#[test]
+fn test_own_link_kept_when_forward_repeats_it() {
+    let html = r#"<p>Did you mean <a href="https://mine.example/">Unlock</a>?</p><p>---------- Forwarded message ---------<br>From: Bank &lt;security@bank.example&gt;<br>Date: Sun<br>Subject: Locked</p><p><a href="https://bank.example/unlock">Unlock</a></p>"#;
+    let out = langmail::preprocess_parsed(
+        langmail::ParsedInput {
+            html: Some(html.to_string()),
+            subject: Some("Fwd: Locked".to_string()),
+            ..Default::default()
+        },
+        &PreprocessOptions {
+            links: LinkMode::Inline,
+            ..Default::default()
+        },
+    );
+    assert!(
+        out.body.contains("[Unlock](https://mine.example/)"),
+        "body:\n{}",
+        out.body
+    );
+    assert!(
+        out.body.contains("[Unlock](https://bank.example/unlock)"),
+        "body:\n{}",
+        out.body
+    );
 }
 
 #[test]

@@ -19,6 +19,7 @@ const KEPT_SCHEMES: [&str; 4] = ["http", "https", "mailto", "tel"];
 /// [`LinkedMarkdown::markdown`], the text exactly as [`LinkMode::Drop`]
 /// renders it, so both modes strip the same content; [`LinkedMarkdown::with_targets`]
 /// then puts the targets back into what is left.
+#[derive(Clone)]
 pub struct LinkedMarkdown {
     /// The Markdown, with a [`LINK_MARK`] right after each link's `]` whose
     /// target is kept.
@@ -31,7 +32,7 @@ impl LinkedMarkdown {
     /// A body without links, such as a plain-text one.
     pub fn text(text: String) -> Self {
         Self {
-            marked: text,
+            marked: text.replace(LINK_MARK, ""),
             targets: Vec::new(),
         }
     }
@@ -50,6 +51,36 @@ impl LinkedMarkdown {
         self.marked.push_str(&other.marked);
         self.targets.extend(other.targets);
         self
+    }
+
+    /// The part before and the part from `at`, a byte offset into
+    /// [`LinkedMarkdown::markdown`], each with the targets of its links.
+    pub fn split_at(&self, at: usize) -> (Self, Self) {
+        let mut offset = 0usize;
+        let mut marks = 0usize;
+        let mut split = self.marked.len();
+        for (i, c) in self.marked.char_indices() {
+            if c == LINK_MARK {
+                marks += 1;
+                continue;
+            }
+            if offset >= at {
+                split = i;
+                break;
+            }
+            offset += c.len_utf8();
+        }
+        let marks = marks.min(self.targets.len());
+        (
+            Self {
+                marked: self.marked[..split].to_string(),
+                targets: self.targets[..marks].to_vec(),
+            },
+            Self {
+                marked: self.marked[split..].to_string(),
+                targets: self.targets[marks..].to_vec(),
+            },
+        )
     }
 
     /// The Markdown as [`LinkMode::Drop`] renders it.

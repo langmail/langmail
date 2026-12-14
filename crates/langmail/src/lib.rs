@@ -344,28 +344,42 @@ fn process_post_parse(
         (own.to_string(), None)
     };
 
-    // Each part keeps its own link targets. Attached emails come last.
+    // Each part keeps its own link targets. Attached emails come last. The
+    // body is a prefix of the Markdown unless only a bottom-posted reply was
+    // kept, which holds no forward.
+    let (own_linked, forwarded_linked) = if raw_body.starts_with(body.as_str()) {
+        linked_body.split_at(forward_at)
+    } else {
+        (linked_body.clone(), linked_body.clone())
+    };
+    let attached_texts: Vec<String> = attached.iter().map(|a| a.markdown()).collect();
     let parts = [
-        (&linked_body, clean_own),
-        (&linked_body, forwarded.to_string()),
+        (&own_linked, clean_own),
+        (&forwarded_linked, forwarded.to_string()),
     ]
     .into_iter()
-    .chain(attached.iter().map(|a| (a, a.markdown())));
+    .chain(attached.iter().zip(attached_texts.iter().cloned()));
+    let limit = options.max_body_length;
     let mut body = String::new();
+    let mut used = 0usize;
     for (linked, text) in parts {
         let cleaned = collapse_empty_lines(&trim_whitespace_lines(text.trim()));
         if cleaned.is_empty() {
             continue;
         }
         if !body.is_empty() {
+            if limit > 0 && used + 2 >= limit {
+                break;
+            }
             body.push_str("\n\n");
+            used += 2;
         }
-        let used = body.chars().count();
-        if options.max_body_length > 0 && used >= options.max_body_length {
+        let part = linked.with_targets(&cleaned, limit.saturating_sub(used));
+        used += part.chars().count();
+        body.push_str(&part);
+        if limit > 0 && used >= limit {
             break;
         }
-        let budget = options.max_body_length.saturating_sub(used);
-        body.push_str(&linked.with_targets(&cleaned, budget));
     }
 
     // Truncate to max_body_length characters (not bytes) on a char boundary
