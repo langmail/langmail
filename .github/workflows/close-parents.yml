@@ -12,6 +12,6 @@ permissions: {}
 
 jobs:
   close-parents:
-    uses: langmail/factory/.github/workflows/close-parents.yml@5f94976e19f09ecf9fede0a576487a412c16fa23 # v0.24.0
+    uses: langmail/factory/.github/workflows/close-parents.yml@c1dda08b4dc90f44a08862b328448c5f8ded96fd # v0.25.0
     permissions:
       issues: write
