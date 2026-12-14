@@ -239,8 +239,9 @@ fn escape_into(text: &str, attribute: bool, out: &mut String) {
 ///
 /// Walks the `<blockquote>` nesting, extracting each quoted message's
 /// content and attribution, then splits the HTML at Outlook's reply headers,
-/// which stack earlier messages instead of nesting them. Returns messages in
-/// chronological order (oldest first).
+/// which stack earlier messages instead of nesting them, both outside the
+/// blockquotes and inside each one, where a Gmail reply quotes an Outlook
+/// chain. Returns messages in chronological order (oldest first).
 pub fn extract_thread_messages(html: &str, links: LinkMode) -> Vec<ThreadMessage> {
     let document = Html::parse_document(html);
 
@@ -255,6 +256,25 @@ pub fn extract_thread_messages(html: &str, links: LinkMode) -> Vec<ThreadMessage
         } else {
             continue;
         };
+
+        // A quoted Outlook chain stacks its earlier messages under reply
+        // headers inside this blockquote. The Gmail attribution belongs to
+        // the message above the first header.
+        let split = split_at_outlook_headers(&document, *bq);
+        if !split.segments.is_empty() {
+            let body = split_message_body(&split.lead, links);
+            if !body.is_empty() && seen_bodies.insert(body.clone()) {
+                messages.push(ThreadMessage {
+                    sender,
+                    timestamp,
+                    body,
+                });
+            }
+            // Most recent first, like the blockquotes, until the reverse
+            // below. Not deduplicated, as in the Outlook path below.
+            messages.extend(segment_messages(split.segments, links));
+            continue;
+        }
 
         let direct_html = extract_direct_html(&bq);
         if direct_html.trim().is_empty() {
@@ -547,118 +567,133 @@ struct OutlookSegment {
     html: String,
 }
 
-/// Split the document at each Outlook reply header outside a blockquote,
-/// and turn the HTML below each header, up to the next one, into a thread
-/// message, oldest first.
+/// A stretch of HTML cut at Outlook's reply headers: the HTML above the
+/// first header, and the message below each header, most recent first.
+struct OutlookSplit {
+    lead: String,
+    segments: Vec<OutlookSegment>,
+}
+
+enum WalkStep<'a> {
+    Open(ego_tree::NodeRef<'a, Node>),
+    /// An element's end, with the index of the part its open tag went to.
+    Close(ego_tree::NodeRef<'a, Node>, usize),
+}
+
+/// Split the content of `root` (the document, or a quoted blockquote) at
+/// each Outlook reply header that is not inside a blockquote below `root`.
 ///
-/// The walk is iterative, so deep HTML cannot overflow its stack, and each
-/// node is written once: an element open when a header splits it is not
-/// reopened in the next segment, so deep nesting stays linear.
-fn outlook_thread_messages(document: &Html, links: LinkMode) -> Vec<ThreadMessage> {
-    let mut segments: Vec<OutlookSegment> = Vec::new();
-    // The elements the walk is inside, each with the segment its open tag
-    // went to, so its closing tag goes to the same one.
-    let mut open: Vec<(ego_tree::NodeId, Option<usize>)> = Vec::new();
-    // The subtree being skipped: a header, or a quote the blockquote path
-    // reads (an attributed blockquote, a Gmail attribution line).
-    let mut skipping: Option<ego_tree::NodeId> = None;
+/// Quotes the blockquote path reads on their own (an attributed blockquote,
+/// a Gmail attribution line) are left out. The walk is iterative, so deep
+/// HTML cannot overflow its stack, it does not enter the subtrees it leaves
+/// out, and each node is written once: an element open when a header splits
+/// it is not reopened in the next part, so deep nesting stays linear.
+fn split_at_outlook_headers(document: &Html, root: ego_tree::NodeRef<Node>) -> OutlookSplit {
+    // parts[0] is the lead; parts[i] belongs to headers[i - 1].
+    let mut parts: Vec<String> = vec![String::new()];
+    let mut headers: Vec<(String, Option<String>)> = Vec::new();
     let mut inside_blockquote = 0usize;
 
-    for edge in document.tree.root().traverse() {
-        match edge {
-            ego_tree::iter::Edge::Open(node) => {
-                if skipping.is_some() {
-                    continue;
-                }
-                match node.value() {
-                    Node::Text(text) => {
-                        if let Some(segment) = segments.last_mut() {
-                            escape_html(text, &mut segment.html);
+    let mut stack: Vec<WalkStep> = root.children().rev().map(WalkStep::Open).collect();
+    while let Some(step) = stack.pop() {
+        let current = parts.len() - 1;
+        match step {
+            WalkStep::Open(node) => match node.value() {
+                Node::Text(text) => escape_html(text, &mut parts[current]),
+                Node::Element(el) => {
+                    let is_blockquote = el.name() == "blockquote";
+                    // The lead is a blockquote's own message, which keeps
+                    // what the blockquote path always left out of it: the
+                    // quoter's Gmail signature.
+                    let read_elsewhere = el.classes().any(|c| c == "gmail_attr")
+                        || (current == 0 && el.classes().any(|c| c == "gmail_signature"))
+                        || (is_blockquote
+                            && scraper::ElementRef::wrap(node).is_some_and(|bq| {
+                                find_attribution_for_blockquote(document, &bq).is_some()
+                            }));
+                    if read_elsewhere {
+                        continue;
+                    }
+                    if inside_blockquote == 0 && !is_blockquote {
+                        if let Some(header) = outlook_header(node) {
+                            headers.push(header);
+                            parts.push(String::new());
+                            continue;
                         }
                     }
-                    Node::Element(el) => {
-                        let is_blockquote = el.name() == "blockquote";
-                        if is_blockquote {
-                            inside_blockquote += 1;
-                        }
-                        if !segments.is_empty() {
-                            let read_elsewhere = el.classes().any(|c| c == "gmail_attr")
-                                || (is_blockquote
-                                    && scraper::ElementRef::wrap(node).is_some_and(|bq| {
-                                        find_attribution_for_blockquote(document, &bq).is_some()
-                                    }));
-                            if read_elsewhere {
-                                skipping = Some(node.id());
-                                continue;
-                            }
-                        }
-                        if inside_blockquote == 0 {
-                            if let Some((sender, timestamp)) = outlook_header(node) {
-                                segments.push(OutlookSegment {
-                                    sender,
-                                    timestamp,
-                                    html: String::new(),
-                                });
-                                skipping = Some(node.id());
-                                continue;
-                            }
-                        }
-                        let current = segments.len().checked_sub(1);
-                        if let Some(segment) = segments.last_mut() {
-                            push_open_tag(el, &mut segment.html);
-                        }
-                        if !is_void(el.name()) {
-                            open.push((node.id(), current));
-                        }
+                    push_open_tag(el, &mut parts[current]);
+                    if is_void(el.name()) {
+                        continue;
                     }
-                    _ => {}
+                    if is_blockquote {
+                        inside_blockquote += 1;
+                    }
+                    stack.push(WalkStep::Close(node, current));
+                    stack.extend(node.children().rev().map(WalkStep::Open));
                 }
-            }
-            ego_tree::iter::Edge::Close(node) => {
-                if skipping.is_some_and(|id| id != node.id()) {
-                    continue;
-                }
-                let was_skipped = skipping.take().is_some();
+                _ => stack.extend(node.children().rev().map(WalkStep::Open)),
+            },
+            WalkStep::Close(node, opened_in) => {
                 if let Node::Element(el) = node.value() {
                     if el.name() == "blockquote" {
                         inside_blockquote = inside_blockquote.saturating_sub(1);
                     }
-                    if was_skipped {
-                        continue;
-                    }
-                    if open.last().is_some_and(|(id, _)| *id == node.id()) {
-                        let opened_in = open.pop().and_then(|(_, segment)| segment);
-                        let current = segments.len().checked_sub(1);
-                        if opened_in.is_some() && opened_in == current {
-                            if let Some(segment) = segments.last_mut() {
-                                segment.html.push_str("</");
-                                segment.html.push_str(el.name());
-                                segment.html.push('>');
-                            }
-                        }
+                    if opened_in == current {
+                        let part = &mut parts[current];
+                        part.push_str("</");
+                        part.push_str(el.name());
+                        part.push('>');
                     }
                 }
             }
         }
     }
 
-    // Each segment's text ends where the next header starts, so a rule left
-    // above that header (Outlook on the web's <hr>) is cut with it.
-    let mut messages: Vec<ThreadMessage> = segments
+    let mut parts = parts.into_iter();
+    let lead = parts.next().unwrap_or_default();
+    let segments = headers
+        .into_iter()
+        .zip(parts)
+        .map(|((sender, timestamp), html)| OutlookSegment {
+            sender,
+            timestamp,
+            html,
+        })
+        .collect();
+    OutlookSplit { lead, segments }
+}
+
+/// The body of a message the Outlook split cut out. Its text ends where the
+/// next header starts, so a rule left above that header (Outlook on the
+/// web's `<hr>`) is cut with it.
+fn split_message_body(html: &str, links: LinkMode) -> String {
+    let linked = html_to_linked_markdown(html, links);
+    let markdown = linked.markdown();
+    let (body, _sig) = signature::extract_signature(strip_trailing_rule(&markdown));
+    let body = collapse_empty_lines(&trim_whitespace_lines(body.trim()));
+    linked.with_targets(body.trim(), 0)
+}
+
+/// The thread messages of Outlook segments, in the order given.
+fn segment_messages(segments: Vec<OutlookSegment>, links: LinkMode) -> Vec<ThreadMessage> {
+    segments
         .into_iter()
         .filter_map(|segment| {
-            let linked = html_to_linked_markdown(&segment.html, links);
-            let markdown = linked.markdown();
-            let (body, _sig) = signature::extract_signature(strip_trailing_rule(&markdown));
-            let body = collapse_empty_lines(&trim_whitespace_lines(body.trim()));
-            let body = linked.with_targets(body.trim(), 0);
+            let body = split_message_body(&segment.html, links);
             (!body.is_empty()).then_some(ThreadMessage {
                 sender: segment.sender,
                 timestamp: segment.timestamp,
                 body,
             })
         })
-        .collect();
+        .collect()
+}
+
+/// The messages stacked under Outlook reply headers outside any blockquote,
+/// oldest first.
+fn outlook_thread_messages(document: &Html, links: LinkMode) -> Vec<ThreadMessage> {
+    let split = split_at_outlook_headers(document, document.tree.root());
+    let mut messages = segment_messages(split.segments, links);
     // The first header quotes the most recent message.
     messages.reverse();
     messages
