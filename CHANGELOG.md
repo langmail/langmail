@@ -1,6 +1,12 @@
 # Changelog
 
 All notable changes to this project will be automatically documented in this file.
+## [0.15.2] - 2026-12-14
+
+### Bug Fixes
+
+- Parse deep nesting of tags with attributes in linear time (#142)([7187e11](https://github.com/langmail/langmail/commit/7187e11f25da7ca5961a0a64eb78d7229a0a0274))
+- **release**: Build the x86_64 Linux npm binary against an old glibc (#145)([0fce292](https://github.com/langmail/langmail/commit/0fce2925a45b41bacd3efc1cf4a5fb5cb1118a74))
 ## [0.15.1] - 2026-12-14
 
 ### Bug Fixes
