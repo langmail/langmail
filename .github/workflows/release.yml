@@ -351,6 +351,13 @@ jobs:
               echo "::error::$BIN needs GLIBC_$NEEDED, newer than the GLIBC_$MAX_GLIBC npm users may have"
               exit 1
             fi
+            # GLIBC_ABI_* markers (such as GLIBC_ABI_DT_RELR, glibc 2.36)
+            # carry no version number, so the comparison above misses them.
+            ABI=$(readelf -W --version-info "$BIN" | grep -o 'GLIBC_ABI_[A-Z0-9_]*' | sort -u | paste -sd ' ' - || true)
+            if [ -n "$ABI" ]; then
+              echo "::error::$BIN needs $ABI, which older glibc versions lack"
+              exit 1
+            fi
             echo "$BIN needs GLIBC_$NEEDED (at most GLIBC_$MAX_GLIBC allowed)"
           done
 
