@@ -1,6 +1,11 @@
 # Changelog
 
 All notable changes to this project will be automatically documented in this file.
+## [0.14.2] - 2026-12-14
+
+### Bug Fixes
+
+- Drop HTML text hidden by the email's own style rules (#121)([8d95918](https://github.com/langmail/langmail/commit/8d959183f2b420209d0d9dc47bb5c436ae355f15))
 ## [0.14.1] - 2026-12-10
 
 ### Bug Fixes
