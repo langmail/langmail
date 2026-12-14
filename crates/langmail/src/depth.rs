@@ -357,6 +357,10 @@ pub(crate) fn limit_open_tags(html: &str) -> Cow<'_, str> {
     let mut skip: Option<Skip> = None;
     // Everything from here to the end of the input goes.
     let mut cut: Option<usize> = None;
+    // Every `<style>` block: their rules apply to the whole document, so
+    // dropping one could show text it hides elsewhere. Those inside what
+    // goes are kept.
+    let mut styles: Vec<(usize, usize)> = Vec::new();
     let mut i = 0;
 
     while let Some(offset) = memchr(b'<', &bytes[i..]) {
@@ -388,6 +392,25 @@ pub(crate) fn limit_open_tags(html: &str) -> Cow<'_, str> {
         };
         let name = bytes[name_start..tag.name_end].to_ascii_lowercase();
         i = tag.end;
+
+        if cut.is_some() {
+            // Everything from here goes, except `<style>` blocks, which the
+            // rest of the document still needs.
+            if !is_end && name == b"plaintext" {
+                break;
+            }
+            if !is_end && RAW_TEXT.contains(&name.as_slice()) {
+                let end = find_end_tag(bytes, tag.end, &name);
+                if name == b"style" {
+                    styles.push((start, end.unwrap_or(html.len())));
+                }
+                match end {
+                    Some(end) => i = end,
+                    None => break,
+                }
+            }
+            continue;
+        }
 
         if is_end {
             if !counts.is_open(&name) {
@@ -423,7 +446,7 @@ pub(crate) fn limit_open_tags(html: &str) -> Cow<'_, str> {
                         .any(|o| FORMATTING.contains(&o.name.as_slice()))
                 {
                     cut = Some(s.start);
-                    break;
+                    continue;
                 }
                 if s.index == stack.len() {
                     removed.push((s.start, tag.end));
@@ -431,7 +454,7 @@ pub(crate) fn limit_open_tags(html: &str) -> Cow<'_, str> {
                 } else if s.index > stack.len() {
                     // Closed by an ancestor's end tag.
                     cut = Some(s.start);
-                    break;
+                    continue;
                 }
                 continue;
             }
@@ -440,7 +463,7 @@ pub(crate) fn limit_open_tags(html: &str) -> Cow<'_, str> {
                     // The parser may end it elsewhere, so its end tag may
                     // still come.
                     cut = Some(o.start);
-                    break;
+                    continue;
                 }
             }
             if matched.dropped {
@@ -454,7 +477,11 @@ pub(crate) fn limit_open_tags(html: &str) -> Cow<'_, str> {
             break;
         }
         if RAW_TEXT.contains(&name.as_slice()) && counts.foreign == 0 {
-            match find_end_tag(bytes, tag.end, &name) {
+            let end = find_end_tag(bytes, tag.end, &name);
+            if name == b"style" {
+                styles.push((start, end.unwrap_or(html.len())));
+            }
+            match end {
                 Some(end) => i = end,
                 None => break,
             }
@@ -473,7 +500,7 @@ pub(crate) fn limit_open_tags(html: &str) -> Cow<'_, str> {
             // Closed by this start tag, as a `<p>` by a `<div>`.
             if !implied {
                 cut = Some(s.start);
-                break;
+                continue;
             }
             removed.push((s.start, start));
             skip = None;
@@ -518,8 +545,15 @@ pub(crate) fn limit_open_tags(html: &str) -> Cow<'_, str> {
     }
     let mut out = String::with_capacity(html.len());
     let mut copied = 0;
+    let mut styles = styles.into_iter().peekable();
     for (start, end) in removed {
         out.push_str(&html[copied..start]);
+        while let Some(&(s, e)) = styles.peek().filter(|&&(s, _)| s < end) {
+            if s >= start {
+                out.push_str(&html[s..e]);
+            }
+            styles.next();
+        }
         copied = end;
     }
     out.push_str(&html[copied..]);

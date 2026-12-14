@@ -369,3 +369,26 @@ fn constructs_the_pre_pass_must_not_stop_at() {
         assert!(out.body.contains('x'), "{prefix}: {:?}", out.body);
     }
 }
+
+#[test]
+fn style_rules_inside_dropped_nesting_still_hide_text_elsewhere() {
+    let style = "<style>.h { display: none }</style>";
+    let deep = "<div class=\"a\">".repeat(2_500);
+    for html in [
+        // Inside an element dropped with its content.
+        format!("<p class=\"h\">secret</p><p>before</p>{deep}<div class=\"x\">{style}</div>"),
+        // After a cut: the `<font>` left open makes the rest go.
+        format!(
+            "<p class=\"h\">secret</p><p>before</p>{deep}<div class=\"x\"><font>x</div>{style}"
+        ),
+        // A `<style>` with no end tag.
+        format!(
+            "<p class=\"h\">secret</p><p>before</p>{deep}<div class=\"x\">{}",
+            &style[..34]
+        ),
+    ] {
+        let out = run(html);
+        assert!(out.body.contains("before"), "body: {:?}", out.body);
+        assert!(!out.body.contains("secret"), "body: {:?}", out.body);
+    }
+}
