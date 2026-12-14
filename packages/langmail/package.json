@@ -54,12 +54,5 @@
 	},
 	"devDependencies": {
 		"@napi-rs/cli": "^3.6.2"
-	},
-	"optionalDependencies": {
-		"langmail-win32-x64-msvc": "0.14.1",
-		"langmail-darwin-x64": "0.14.1",
-		"langmail-linux-x64-gnu": "0.14.1",
-		"langmail-darwin-arm64": "0.14.1",
-		"langmail-linux-arm64-gnu": "0.14.1"
 	}
 }

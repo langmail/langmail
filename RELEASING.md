@@ -47,7 +47,8 @@ If CI fails partway through, you can recover manually:
 ```bash
 # 1. Bump versions
 sed -i 's/version = ".*"/version = "X.Y.Z"/' Cargo.toml
-# Also update packages/langmail/package.json version + optionalDependencies
+# Also update the version in packages/langmail/package.json and package-lock.json
+# (the publish job adds optionalDependencies, see release.yml)
 
 # 2. Generate changelog
 git-cliff --tag vX.Y.Z -o CHANGELOG.md
@@ -74,7 +75,7 @@ git tag v0.4.0-alpha.1
 git push origin main --follow-tags
 ```
 
-Then publish npm packages with the appropriate dist-tag:
+Then publish npm packages with the appropriate dist-tag. Publish the platform packages (`npm/*`) first, then add them to the main package's `optionalDependencies` as the "Add the platform packages" step in `release.yml` does, or the main package installs without a native binary:
 
 ```bash
 npm publish --tag alpha
