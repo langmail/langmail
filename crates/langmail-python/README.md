@@ -255,7 +255,7 @@ except ParseError as e:
 - **Spanish**: `El <date>, <name> escribió:`, Outlook's `De: ... Enviado el: ...` and `-----Mensaje original-----`
 - **Generic**: `> ` prefixed quote lines
 
-A forwarded email is not a quote: it stays in the body whole, inline or attached as an `.eml`. Outlook writes the same header above a forward as above a reply, so there the email's own subject tells them apart: it must start with `FW:`, `Fwd:`, `WG:`, `TR:`, `RV:` or `ENC:` and name the forwarded message.
+A forwarded email is not a quote: it stays in the body whole, inline or attached as an `.eml`. Outlook writes the same header above a forward as above a reply, so there the email's own subject tells them apart: it must start with `FW:`, `Fwd:`, `WG:`, `TR:`, `RV:` or `ENC:` and the header must name the same message or be a forward itself.
 
 ## License
 

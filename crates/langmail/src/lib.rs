@@ -159,6 +159,17 @@ pub fn preprocess_with_options(
     ))
 }
 
+/// Whether a thread message is the forwarded email the body already holds,
+/// judged by its first line without a link target.
+fn is_in_forward(message: &str, forwarded: &str) -> bool {
+    !forwarded.is_empty()
+        && message
+            .lines()
+            .map(str::trim)
+            .find(|line| !line.is_empty() && !line.contains("]("))
+            .is_some_and(|line| forwarded.contains(line))
+}
+
 /// How deep [`attached_messages`] follows an email attached to an attached
 /// email.
 const MAX_ATTACHED_DEPTH: usize = 3;
@@ -399,7 +410,10 @@ fn process_post_parse(
     let thread_messages = raw_html
         .as_deref()
         .map(|html| thread::extract_thread_messages(html, options.links))
-        .unwrap_or_default();
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|message| !is_in_forward(&message.body, forwarded))
+        .collect();
 
     ProcessedEmail {
         clean_body_length: body.len(),

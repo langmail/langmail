@@ -177,3 +177,11 @@ fn test_reply_to_forward_strips_the_quote() {
     let out = preprocess(REPLY_TO_FORWARD).unwrap();
     assert_eq!(out.body, "Thanks, we will look into it.");
 }
+
+#[test]
+fn test_forward_not_repeated_in_thread_history() {
+    for raw in [OUTLOOK_EN, APPLE_MAIL] {
+        let out = preprocess(raw).unwrap();
+        assert!(out.thread_messages.is_empty(), "{:?}", out.thread_messages);
+    }
+}
