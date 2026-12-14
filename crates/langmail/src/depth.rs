@@ -552,12 +552,19 @@ pub(crate) fn limit_open_tags(html: &str) -> Cow<'_, str> {
     }
     // The kept `<style>` blocks go first, after a leading doctype, where the
     // parser always reads them as style sheets: where they were dropped, an
-    // `<svg>` may be open, which would read their content as markup.
-    let mut kept = String::new();
+    // `<svg>` may be open, which would read their content as markup. The
+    // others move with them, so that their rules keep their order in the
+    // cascade.
     let mut ranges = removed.iter().peekable();
-    for (start, end) in styles {
+    let any_kept = styles.iter().any(|&(start, _)| {
         while ranges.next_if(|&&(_, e)| e <= start).is_some() {}
-        if ranges.peek().is_some_and(|&&(s, _)| s <= start) {
+        ranges.peek().is_some_and(|&&(s, _)| s <= start)
+    });
+    let mut kept = String::new();
+    if any_kept {
+        let mut moved = Vec::new();
+        let mut ranges = removed.iter().peekable();
+        for &(start, end) in &styles {
             match end {
                 Some(end) => kept.push_str(&html[start..end]),
                 // Closed, so it does not take in the rest of the document.
@@ -566,7 +573,13 @@ pub(crate) fn limit_open_tags(html: &str) -> Cow<'_, str> {
                     kept.push_str("\n</style>");
                 }
             }
+            while ranges.next_if(|&&(_, e)| e <= start).is_some() {}
+            if !ranges.peek().is_some_and(|&&(s, _)| s <= start) {
+                moved.push((start, end.unwrap_or(html.len())));
+            }
         }
+        removed.extend(moved);
+        removed.sort_unstable();
     }
     let mut out = String::with_capacity(html.len() + kept.len());
     let mut copied = doctype_end(html);

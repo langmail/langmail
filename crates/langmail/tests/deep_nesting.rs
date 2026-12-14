@@ -419,3 +419,15 @@ fn an_unterminated_kept_style_does_not_bring_back_deep_nesting() {
     let limit = if cfg!(debug_assertions) { 5_000 } else { 500 };
     assert!(started.elapsed() < std::time::Duration::from_millis(limit));
 }
+
+#[test]
+fn kept_style_blocks_keep_their_order_in_the_cascade() {
+    let html = format!(
+        "<style>.h {{ display: block }}</style><p class=\"h\">secret</p><p>before</p>\
+         {}<div class=\"x\"><style>.h {{ display: none }}</style></div>",
+        "<div class=\"a\">".repeat(2_500)
+    );
+    let out = run(html);
+    assert!(out.body.contains("before"), "body: {:?}", out.body);
+    assert!(!out.body.contains("secret"), "body: {:?}", out.body);
+}
