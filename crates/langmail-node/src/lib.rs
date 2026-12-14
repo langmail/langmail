@@ -185,7 +185,8 @@ pub struct NapiParsedInput {
 ///
 /// Accepts raw email bytes (RFC 5322 / EML format) and returns a structured
 /// object with clean body text and metadata. HTML text the reader cannot see
-/// (`display:none`, `font-size:0`, white on white, …) is dropped.
+/// (`display:none`, `font-size:0`, white on white, …), set inline or by the
+/// email's `<style>` rules, is dropped.
 ///
 /// @param raw - Raw email as a Buffer or Uint8Array
 /// @returns Preprocessed email output
@@ -329,7 +330,7 @@ pub fn to_llm_context(email: ProcessedEmail) -> String {
 /// Format a preprocessed email as an LLM-ready context string with options.
 ///
 /// Same as `toLlmContext` but accepts options to control rendering, e.g.
-/// `{ renderMode: "ThreadHistory" }` to include quoted reply history.
+/// `{ renderMode: RenderMode.ThreadHistory }` to include quoted reply history.
 ///
 /// @param email - A ProcessedEmail object
 /// @param options - LLM context options
