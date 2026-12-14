@@ -1,6 +1,11 @@
 # Changelog
 
 All notable changes to this project will be automatically documented in this file.
+## [0.16.0] - 2026-12-14
+
+### Features
+
+- Keep forwarded emails in the body, inline and attached (#147)([85ea0bb](https://github.com/langmail/langmail/commit/85ea0bb2762bb05e64d34b74c8dc481a251ae442))
 ## [0.15.2] - 2026-12-14
 
 ### Bug Fixes
