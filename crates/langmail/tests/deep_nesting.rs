@@ -165,16 +165,85 @@ fn nesting_the_pre_pass_cannot_count_is_capped_too() {
     assert!(out.body.contains('x'), "body: {:?}", out.body);
 }
 
-#[test]
-fn nesting_of_tags_with_attributes() {
-    let depth = 5_000;
-    let html = format!(
-        "{}<p>x</p>{}",
-        "<div class=\"a\">".repeat(depth),
+fn nested_with(depth: usize, start_tag: &str, inner: &str) -> String {
+    format!(
+        "{}{inner}{}",
+        start_tag.repeat(depth),
         "</div>".repeat(depth)
+    )
+}
+
+#[test]
+fn nesting_of_tags_with_attributes_drops_what_is_past_the_limit() {
+    // Past the pre-pass limit, a tag with attributes goes with everything
+    // inside it (issue #126); the text around the nesting stays.
+    let out = run(format!(
+        "<p>before</p>{}<p>after</p>",
+        nested_with(5_000, "<div class=\"a\">", "<p>x</p>")
+    ));
+    assert!(out.body.contains("before"), "body: {:?}", out.body);
+    assert!(out.body.contains("after"), "body: {:?}", out.body);
+    assert!(!out.body.contains('x'), "body: {:?}", out.body);
+}
+
+#[test]
+fn nesting_of_tags_with_attributes_parses_in_linear_time() {
+    // A quadratic parse takes about 1 s for 20,000 levels in a release build
+    // and over 10 s in a debug build; a linear one takes a few hundred ms
+    // in a debug build.
+    let html = nested_with(20_000, "<div class=\"a\">", "<p>x</p>");
+    let started = std::time::Instant::now();
+    let _ = run(html);
+    let elapsed = started.elapsed();
+    assert!(
+        elapsed
+            < std::time::Duration::from_millis(if cfg!(debug_assertions) { 5_000 } else { 500 }),
+        "took {elapsed:?}"
     );
-    let out = run(html);
-    assert!(out.body.contains('x'), "body: {:?}", out.body);
+}
+
+#[test]
+fn hidden_text_deep_inside_nesting_of_tags_with_attributes() {
+    for inner in [
+        "<p style=\"display:none\">secret</p>",
+        "<p hidden>secret</p>",
+        "<p class=\"h\">secret</p>",
+        "<p><font color=\"#ffffff\">secret</font></p>",
+    ] {
+        for depth in [5_000, 100_000] {
+            let html = format!(
+                "<style>.h {{ display: none }}</style><p>before</p>{}",
+                nested_with(depth, "<div class=\"a\">", inner)
+            );
+            let out = run(html);
+            assert!(out.body.contains("before"), "{inner}: {:?}", out.body);
+            assert!(!out.body.contains("secret"), "{inner}: {:?}", out.body);
+        }
+    }
+}
+
+#[test]
+fn text_a_dropped_element_hides_past_its_end_tag_stays_hidden() {
+    // The parser does not end these hiding elements where their end tag
+    // seems to: a `</div>` outside the table's scope is ignored, a misnested
+    // `</font>` is rearranged, and a `<font>` left open is reopened.
+    for inner in [
+        "<div class=\"h\"><table><tr><td></div>secret",
+        "<div class=\"h\"><font><div></font></div>secret",
+        "<div><font color=\"#ffffff\"></div>secret",
+    ] {
+        // Past the plain nesting limit, and right at the depth where tags
+        // with attributes go with their content.
+        for nesting in [
+            nested(5_000, inner),
+            nested_with(2_500, "<div class=\"a\">", inner),
+        ] {
+            let html = format!("<style>.h {{ display: none }}</style><p>before</p>{nesting}");
+            let out = run(html);
+            assert!(out.body.contains("before"), "{inner}: {:?}", out.body);
+            assert!(!out.body.contains("secret"), "{inner}: {:?}", out.body);
+        }
+    }
 }
 
 #[test]
