@@ -75,7 +75,7 @@ It does not send mail, fetch it from a server (use an IMAP, JMAP or Gmail client
 - **MIME parsing** — handles nested multipart messages, attachments, and encoded headers
 - **HTML to Markdown** — converts HTML email bodies to clean Markdown, preserving headings and structure
 - **Links** — a link keeps its text in brackets and drops its target by default (`[Security & access]`), since email links are mostly tracking URLs; set the `links` option to inline to keep `http`, `https`, `mailto` and `tel` targets as `[Security & access](https://example.com/settings)`, so an agent can open them
-- **Hidden text removal** — drops HTML text the reader never sees (`display:none`, `visibility:hidden`, the `hidden` attribute, `opacity:0`, a zero font size, a zero height with `overflow:hidden`, white text on a white or unset background), so hidden prompt injections don't reach the model
+- **Hidden text removal** — drops HTML text the reader never sees (`display:none`, `visibility:hidden`, the `hidden` attribute, `opacity:0`, a zero font size, a zero height with `overflow:hidden`, white text on a white or unset background), whether set inline or by the email's own `<style>` rules, so hidden prompt injections don't reach the model
 - **Quote stripping** — detects and removes quoted replies from Gmail, Outlook, Apple Mail, forwarded messages, and `>` prefixed lines; supports English, German, French, and Spanish
 - **Signature removal** — strips signatures (preserved separately in the output); detected via `-- ` delimiter and heuristics
 - **Footer removal** — drops trailing sender boilerplate (unsubscribe and preference links, "You are receiving this because…", the sender's postal address and copyright line); runs with signature removal
