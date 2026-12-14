@@ -1,6 +1,7 @@
 //! An HTML Outlook reply keeps each earlier message it quotes as a thread
 //! entry, whether Outlook desktop or Outlook on the web wrote it and in
-//! whatever language the reply header is.
+//! whatever language the reply header is, and so does a Gmail reply that
+//! quotes an Outlook chain.
 
 use langmail::{
     preprocess, preprocess_parsed, LlmContextOptions, ParsedInput, PreprocessOptions,
@@ -15,6 +16,9 @@ static ES_EML: &[u8] = include_bytes!("../../../fixtures/outlook-reply-es.eml");
 static FR_EML: &[u8] = include_bytes!("../../../fixtures/outlook-reply-fr.eml");
 static MAC_EN_EML: &[u8] = include_bytes!("../../../fixtures/outlook-mac-reply-en.eml");
 static DE_PLAIN_EML: &[u8] = include_bytes!("../../../fixtures/outlook-reply-de.eml");
+static GMAIL_OVER_OUTLOOK_EML: &[u8] = include_bytes!("../../../fixtures/gmail-over-outlook.eml");
+static GMAIL_OVER_OUTLOOK_THREAD_HISTORY: &str =
+    include_str!("../../../fixtures/gmail-over-outlook-thread-history.txt");
 
 fn from_html(html: &str) -> ProcessedEmail {
     preprocess_parsed(
@@ -164,6 +168,8 @@ fn malformed_headers_do_not_panic() {
         r#"<div style="border-top:solid #E1E1E1"><b>From:</b> Ö<br><b>Sent:</b> 99:99 PM 2026 é</div>"#,
         r#"<blockquote><div id="divRplyFwdMsg"><b>From:</b> a<br><b>Sent:</b> b</div>c</blockquote>"#,
         r#"<p><b>From:</b> a<br><b>Sent:</b> b</p></div></div></blockquote>c"#,
+        r#"<div class="gmail_attr">On Mon, 9 Nov 2026 at 10:05, A wrote:</div><blockquote><div id="divRplyFwdMsg"><b>From:</b> a<br><b>Sent:</b> b</div></blockquote>"#,
+        r#"<div class="gmail_attr">x</div><blockquote><p><b>From:</b> a<br><b>Sent:</b> b</p><div class="gmail_attr">y</div><blockquote><div id="divRplyFwdMsg"><b>From:</b><br><b>Sent:</b></div>z"#,
     ] {
         let out = from_html(html);
         assert!(
@@ -247,4 +253,102 @@ fn plain_text_outlook_reply_is_unchanged() {
         "Bitte die Lieferung nach Berlin schicken, nicht nach München."
     );
     assert!(out.thread_messages.is_empty());
+}
+
+#[test]
+fn gmail_over_outlook_body_is_unchanged() {
+    let out = preprocess(GMAIL_OVER_OUTLOOK_EML).unwrap();
+    assert_eq!(
+        out.body,
+        "Hi Tomas,\n\nGreat, 40 seats works. Please send the contract to our office address.\n\nPriya"
+    );
+}
+
+#[test]
+fn gmail_over_outlook_thread_has_one_entry_per_message_oldest_first() {
+    let out = preprocess(GMAIL_OVER_OUTLOOK_EML).unwrap();
+    let thread = &out.thread_messages;
+    assert_eq!(thread.len(), 3, "thread: {thread:#?}");
+
+    // Each older message gets the sender and time of its Outlook header.
+    assert_eq!(thread[0].sender, "Tomas Lindqvist <tomas@venue.example>");
+    assert_eq!(thread[0].timestamp.as_deref(), Some("2026-11-05T09:15:00"));
+    assert!(thread[0].body.contains("EUR 2,400 a day"));
+    assert_eq!(
+        thread[1].sender,
+        "Priya Natarajan <priya.natarajan.test@gmail.com>"
+    );
+    assert_eq!(thread[1].timestamp.as_deref(), Some("2026-11-06T16:30:00"));
+    assert!(thread[1].body.contains("We are now 60 people."));
+    // The Gmail attribution belongs to the newest quoted message.
+    assert_eq!(thread[2].sender, "Tomas Lindqvist <tomas@venue.example>");
+    assert_eq!(thread[2].timestamp.as_deref(), Some("2026-11-09T10:05:00"));
+    assert!(thread[2].body.contains("The hall holds 40 seats"));
+
+    let texts = [
+        "EUR 2,400 a day",
+        "We are now 60 people.",
+        "The hall holds 40 seats",
+    ];
+    for (i, message) in thread.iter().enumerate() {
+        for (j, text) in texts.iter().enumerate() {
+            assert_eq!(
+                message.body.contains(text),
+                i == j,
+                "entry {i} and {text:?}: {}",
+                message.body
+            );
+        }
+        for leftover in ["From:", "Sent:", "Subject:", "---"] {
+            assert!(
+                !message.body.contains(leftover),
+                "{leftover} left in: {}",
+                message.body
+            );
+        }
+    }
+}
+
+#[test]
+fn gmail_over_outlook_thread_history_matches_snapshot() {
+    let out = preprocess(GMAIL_OVER_OUTLOOK_EML).unwrap();
+    assert_eq!(thread_history(&out), GMAIL_OVER_OUTLOOK_THREAD_HISTORY);
+}
+
+#[test]
+fn gmail_quote_with_outlook_desktop_header_first() {
+    let out = from_html(
+        r#"<div dir="ltr">Thanks!</div><div class="gmail_quote"><div class="gmail_attr">On Wed, 2 Dec 2026 at 11:00, Bob &lt;bob@example.com&gt; wrote:</div><blockquote class="gmail_quote"><div class="WordSection1"><p class="MsoNormal">Newest text.</p><div><div style="border:none;border-top:solid #E1E1E1 1.0pt;padding:3.0pt 0cm 0cm 0cm"><p class="MsoNormal"><b>From:</b> Ann &lt;ann@example.com&gt;<br><b>Sent:</b> Wednesday, December 2, 2026 10:15 AM<br><b>Subject:</b> Hi</p></div></div><p class="MsoNormal">Oldest text.</p></div></blockquote></div>"#,
+    );
+    let entries: Vec<(&str, Option<&str>, &str)> = out
+        .thread_messages
+        .iter()
+        .map(|m| (m.sender.as_str(), m.timestamp.as_deref(), m.body.as_str()))
+        .collect();
+    assert_eq!(
+        entries,
+        [
+            (
+                "Ann <ann@example.com>",
+                Some("2026-12-02T10:15:00"),
+                "Oldest text."
+            ),
+            (
+                "Bob <bob@example.com>",
+                Some("2026-12-02T11:00:00"),
+                "Newest text."
+            ),
+        ]
+    );
+    assert_eq!(out.body, "Thanks!");
+}
+
+// Deeper nesting overflows the stack outside the thread split:
+// https://github.com/langmail/langmail/issues/120
+#[test]
+fn deeply_nested_gmail_quotes_over_outlook_do_not_panic() {
+    let level = r#"<div class="gmail_attr">On Wed, 2 Dec 2026 at 11:00, Bob &lt;bob@example.com&gt; wrote:</div><blockquote><p>Text.</p><div id="divRplyFwdMsg"><b>From:</b> Ann<br><b>Sent:</b> Wednesday, December 2, 2026 10:15 AM</div><p>Older.</p>"#;
+    let html = format!("{}{}", level.repeat(300), "</blockquote>".repeat(300));
+    let out = from_html(&html);
+    assert!(out.thread_messages.iter().all(|m| !m.body.is_empty()));
 }

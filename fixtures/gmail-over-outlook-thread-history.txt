@@ -1,0 +1,39 @@
+FROM: Priya Natarajan <priya.natarajan.test@gmail.com>
+TO: Tomas Lindqvist <tomas@venue.example>
+SUBJECT: Re: Venue booking for the March offsite
+DATE: 2026-11-09T11:20:00Z
+CONTENT:
+Hi Tomas,
+
+Great, 40 seats works. Please send the contract to our office address.
+
+Priya
+
+---
+
+THREAD HISTORY:
+
+[2026-11-05T09:15:00] Tomas Lindqvist <tomas@venue.example>
+Hi Priya,
+
+The main hall is free on March 12 for EUR 2,400 a day, catering included.
+
+Tomas
+
+---
+
+[2026-11-06T16:30:00] Priya Natarajan <priya.natarajan.test@gmail.com>
+Hi Tomas,
+
+We are now 60 people. Can the hall seat all of us on March 12?
+
+Priya
+
+---
+
+[2026-11-09T10:05:00] Tomas Lindqvist <tomas@venue.example>
+Hi Priya,
+
+The hall holds 40 seats, not 60. Shall I book it for 40?
+
+Tomas
