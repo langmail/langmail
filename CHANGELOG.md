@@ -1,6 +1,11 @@
 # Changelog
 
 All notable changes to this project will be automatically documented in this file.
+## [0.15.1] - 2026-12-14
+
+### Bug Fixes
+
+- **thread**: Read US-English Gmail attributions (#132)([0c6bfa5](https://github.com/langmail/langmail/commit/0c6bfa53cb39221aec76d9141ccff964cb224188))
 ## [0.15.0] - 2026-12-14
 
 ### Bug Fixes
