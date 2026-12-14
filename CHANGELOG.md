@@ -1,6 +1,19 @@
 # Changelog
 
 All notable changes to this project will be automatically documented in this file.
+## [0.15.0] - 2026-12-14
+
+### Bug Fixes
+
+- **thread**: Keep the messages an HTML Outlook reply quotes as thread history (#131)([e0983be](https://github.com/langmail/langmail/commit/e0983bec69dca05b12facbc24e0c455969ef7239))
+- **links**: Restore inline link targets in linear time (#125)([7e83d98](https://github.com/langmail/langmail/commit/7e83d988e3e65850e86bbb7648ed2d782e14bf12))
+- **ci**: Keep platform packages out of the lock file so npm ci works (#124)([9afb802](https://github.com/langmail/langmail/commit/9afb8026df897c31f2b2062e257b17d741a735b9))
+- **node**: Show const enum members in the TypeScript doc examples (#122)([fcd1d8f](https://github.com/langmail/langmail/commit/fcd1d8f08772d936a2ef01c2e19b39c315da7029))
+- Drop HTML text hidden by the email's own style rules (#121)([8d95918](https://github.com/langmail/langmail/commit/8d959183f2b420209d0d9dc47bb5c436ae355f15))
+
+### Features
+
+- **python**: Drop Python 3.10, which reached end of life (#123)([15db9c8](https://github.com/langmail/langmail/commit/15db9c892e28d0006ad14895e1ad3e47ac0f2b3e))
 ## [0.14.1] - 2026-12-10
 
 ### Bug Fixes
