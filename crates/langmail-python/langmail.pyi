@@ -137,7 +137,8 @@ class ProcessedEmail:
 
     @property
     def body(self) -> str:
-        """The cleaned email body text, with quotes and signature removed."""
+        """The cleaned email body text, with quotes and signature removed. A
+        forwarded email, inline or attached as an `.eml`, stays whole."""
     @property
     def subject(self) -> Optional[str]:
         """Email subject line."""
@@ -167,7 +168,8 @@ class ProcessedEmail:
         """Extracted signature, if found."""
     @property
     def raw_body_length(self) -> int:
-        """Length of the original body before cleaning."""
+        """Length of the original body before cleaning, attached emails
+        included."""
     @property
     def clean_body_length(self) -> int:
         """Length of the cleaned body."""

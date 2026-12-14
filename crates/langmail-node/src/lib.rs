@@ -4,7 +4,8 @@ use napi_derive::napi;
 /// Preprocessed email output optimized for LLM consumption.
 #[napi(object)]
 pub struct ProcessedEmail {
-    /// The cleaned email body text, with quotes and signature removed.
+    /// The cleaned email body text, with quotes and signature removed. A
+    /// forwarded email, inline or attached as an `.eml`, stays whole.
     pub body: String,
 
     /// Email subject line.
@@ -34,7 +35,8 @@ pub struct ProcessedEmail {
     /// Extracted signature, if found.
     pub signature: Option<String>,
 
-    /// Length of the original body before cleaning.
+    /// Length of the original body before cleaning, attached emails
+    /// included.
     pub raw_body_length: u32,
 
     /// Length of the cleaned body.

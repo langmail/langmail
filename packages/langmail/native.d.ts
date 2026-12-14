@@ -191,7 +191,10 @@ export declare function preprocessWithOptions(raw: Buffer, options: PreprocessOp
 
 /** Preprocessed email output optimized for LLM consumption. */
 export interface ProcessedEmail {
-  /** The cleaned email body text, with quotes and signature removed. */
+  /**
+   * The cleaned email body text, with quotes and signature removed. A
+   * forwarded email, inline or attached as an `.eml`, stays whole.
+   */
   body: string
   /** Email subject line. */
   subject?: string
@@ -211,7 +214,10 @@ export interface ProcessedEmail {
   references?: Array<string>
   /** Extracted signature, if found. */
   signature?: string
-  /** Length of the original body before cleaning. */
+  /**
+   * Length of the original body before cleaning, attached emails
+   * included.
+   */
   rawBodyLength: number
   /** Length of the cleaned body. */
   cleanBodyLength: number
