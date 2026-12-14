@@ -137,17 +137,19 @@ jobs:
           # Bump crates/langmail-python/pyproject.toml
           sed -i "s/^version = \".*\"/version = \"${NEXT_VERSION}\"/" crates/langmail-python/pyproject.toml
 
-          # Bump packages/langmail/package.json — version and optionalDependencies
+          # Bump packages/langmail/package.json and its lock file. The
+          # platform packages (langmail-darwin-arm64, ...) are not in either:
+          # "Add the platform packages" in publish-npm adds them once they
+          # are on npm, so the lock never names a package npm does not have.
           PKG="packages/langmail/package.json"
-          jq --tab --arg v "$NEXT_VERSION" '
-            .version = $v |
-            .optionalDependencies |= with_entries(.value = $v)
-          ' "$PKG" > "${PKG}.tmp" && mv "${PKG}.tmp" "$PKG"
+          jq --tab --arg v "$NEXT_VERSION" '.version = $v' "$PKG" > "${PKG}.tmp" && mv "${PKG}.tmp" "$PKG"
+          LOCK="packages/langmail/package-lock.json"
+          jq --tab --arg v "$NEXT_VERSION" '.version = $v | .packages[""].version = $v' "$LOCK" > "${LOCK}.tmp" && mv "${LOCK}.tmp" "$LOCK"
 
       - name: Regenerate the Node.js binding loader
         working-directory: packages/langmail
         run: |
-          npm install --no-audit --no-fund
+          npm ci --no-audit --no-fund
           npm run build:debug
 
       - name: Generate changelog
@@ -312,14 +314,9 @@ jobs:
         with:
           key: ${{ matrix.target }}
 
-      # Not `npm ci`: the lock file lists the platform packages
-      # (langmail-darwin-arm64, ...) at the version being released, which is
-      # not on npm yet, so it has no entries for them, and npm 11 refuses to
-      # `npm ci` from such a lock file. `npm install` skips the missing
-      # optional packages, as ci.yml and the release prep step do.
       - name: Install dependencies
         working-directory: packages/langmail
-        run: npm install --no-audit --no-fund
+        run: npm ci --no-audit --no-fund
 
       - name: Build native module
         if: ${{ !matrix.use-cross }}
@@ -354,10 +351,9 @@ jobs:
           node-version: "24"
           registry-url: "https://registry.npmjs.org"
 
-      # `npm install`, not `npm ci`: see "Install dependencies" in build-node-binaries.
       - name: Install dependencies
         working-directory: packages/langmail
-        run: npm install --no-audit --no-fund
+        run: npm ci --no-audit --no-fund
 
       - uses: actions/download-artifact@v8
         with:
@@ -381,6 +377,41 @@ jobs:
           done
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+
+      # The committed package.json leaves the platform packages out (see
+      # "Bump versions"). They are on npm now, so add them for the main
+      # package, one per directory napi created from `napi.targets`.
+      - name: Add the platform packages
+        working-directory: packages/langmail
+        run: |
+          jq --tab --argjson deps "$(jq -s 'map({(.name): .version}) | add' npm/*/package.json)" \
+            '.optionalDependencies = $deps' package.json > package.json.tmp
+          mv package.json.tmp package.json
+
+      - name: Check the packed package lists every platform package
+        working-directory: packages/langmail
+        run: |
+          TARBALL=$(npm pack --silent --pack-destination "$RUNNER_TEMP" | tail -n 1)
+          tar -xzf "$RUNNER_TEMP/$TARBALL" -C "$RUNNER_TEMP" package/package.json
+          jq -e '
+            .version as $v
+            | (.napi.targets | length) as $n
+            | (.optionalDependencies // {}) as $deps
+            | ($deps | length) == $n
+              and ($deps | all(.[]; . == $v))
+              and ($deps | keys | all(.[]; startswith("langmail-")))
+          ' "$RUNNER_TEMP/package/package.json" > /dev/null || {
+            echo "::error::The packed package.json must list one langmail-* platform package per napi target, each at the release version"
+            jq '{version, optionalDependencies}' "$RUNNER_TEMP/package/package.json"
+            exit 1
+          }
+          for dir in npm/*/; do
+            NAME=$(jq -r .name "$dir/package.json")
+            jq -e --arg name "$NAME" '.optionalDependencies[$name] == .version' "$RUNNER_TEMP/package/package.json" > /dev/null || {
+              echo "::error::$NAME is missing from the packed package.json or at another version"
+              exit 1
+            }
+          done
 
       - name: Publish main package
         working-directory: packages/langmail

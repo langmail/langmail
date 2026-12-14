@@ -63,7 +63,7 @@ jobs:
           node-version: "24"
       - name: Install dependencies
         working-directory: packages/langmail
-        run: npm install
+        run: npm ci
       - name: Build native module
         working-directory: packages/langmail
         run: npm run build
