@@ -315,6 +315,57 @@ struct Skip {
     index: usize,
 }
 
+/// A `<style>` block [`limit_open_tags`] found.
+struct Style {
+    /// Where its start tag begins.
+    start: usize,
+    /// Where its start tag ends.
+    content: usize,
+    /// Where its end tag ends, if it has one.
+    end: Option<usize>,
+    /// Met while an `<svg>` or `<math>` was open, where the parser may read
+    /// its content as markup.
+    foreign: bool,
+}
+
+impl Style {
+    /// Whether anything in it may be read as markup in place, so that
+    /// moving it could take away tags that apply to the text after it.
+    fn may_hold_markup(&self, bytes: &[u8]) -> bool {
+        if !self.foreign {
+            return false;
+        }
+        let content = &bytes[self.content..self.end.unwrap_or(bytes.len())];
+        // The last `<` of a terminated block starts its end tag.
+        content
+            .iter()
+            .filter(|&&b| b == b'<')
+            .nth(usize::from(self.end.is_some()))
+            .is_some()
+    }
+}
+
+/// The end tag of a `<style>` read as markup, remembered for the next one,
+/// so that many unterminated blocks don't each search the rest of the input.
+#[derive(Default)]
+struct StyleEnds {
+    /// Where the last search started, and the end tag it found.
+    last: Option<(usize, Option<(usize, usize)>)>,
+}
+
+impl StyleEnds {
+    fn find(&mut self, bytes: &[u8], from: usize) -> Option<usize> {
+        if let Some((searched, found)) = self.last {
+            if searched <= from && found.is_none_or(|(start, _)| from <= start) {
+                return found.map(|(_, end)| end);
+            }
+        }
+        let found = find_end_tag_at(bytes, from, b"style");
+        self.last = Some((from, found));
+        found.map(|(_, end)| end)
+    }
+}
+
 struct Open {
     name: Vec<u8>,
     /// Where its start tag begins.
@@ -359,10 +410,11 @@ pub(crate) fn limit_open_tags(html: &str) -> Cow<'_, str> {
     let mut skip: Option<Skip> = None;
     // Everything from here to the end of the input goes.
     let mut cut: Option<usize> = None;
-    // Every `<style>` block, with where its end tag ends if it has one:
-    // their rules apply to the whole document, so dropping one could show
-    // text it hides elsewhere. Those inside what goes are kept.
-    let mut styles: Vec<(usize, Option<usize>)> = Vec::new();
+    // Every `<style>` block: their rules apply to the whole document, so
+    // dropping one could show text it hides elsewhere. Those inside what
+    // goes are kept.
+    let mut styles: Vec<Style> = Vec::new();
+    let mut style_ends = StyleEnds::default();
     let mut i = 0;
 
     while let Some(offset) = memchr(b'<', &bytes[i..]) {
@@ -412,12 +464,22 @@ pub(crate) fn limit_open_tags(html: &str) -> Cow<'_, str> {
                 // The parser may have left the `<svg>` at an HTML tag the
                 // count does not follow; kept at the top, it can only hide
                 // more.
-                styles.push((start, find_end_tag(bytes, tag.end, &name)));
+                styles.push(Style {
+                    start,
+                    content: tag.end,
+                    end: style_ends.find(bytes, tag.end),
+                    foreign: true,
+                });
             }
             if !is_end && RAW_TEXT.contains(&name.as_slice()) && counts.foreign == 0 {
                 let end = find_end_tag(bytes, tag.end, &name);
                 if name == b"style" {
-                    styles.push((start, end));
+                    styles.push(Style {
+                        start,
+                        content: tag.end,
+                        end,
+                        foreign: false,
+                    });
                 }
                 match end {
                     Some(end) => i = end,
@@ -491,14 +553,25 @@ pub(crate) fn limit_open_tags(html: &str) -> Cow<'_, str> {
         if name == b"plaintext" && counts.foreign == 0 {
             break;
         }
-        if name == b"style" && counts.foreign > 0 && skip.is_some() {
-            // As in cut mode above.
-            styles.push((start, find_end_tag(bytes, tag.end, &name)));
+        if name == b"style" && counts.foreign > 0 {
+            // As in cut mode above. Recorded wherever it is, so that it
+            // keeps its place in the cascade when the others move.
+            styles.push(Style {
+                start,
+                content: tag.end,
+                end: style_ends.find(bytes, tag.end),
+                foreign: true,
+            });
         }
         if RAW_TEXT.contains(&name.as_slice()) && counts.foreign == 0 {
             let end = find_end_tag(bytes, tag.end, &name);
             if name == b"style" {
-                styles.push((start, end));
+                styles.push(Style {
+                    start,
+                    content: tag.end,
+                    end,
+                    foreign: false,
+                });
             }
             match end {
                 Some(end) => i = end,
@@ -556,8 +629,7 @@ pub(crate) fn limit_open_tags(html: &str) -> Cow<'_, str> {
         cut = Some(cut.map_or(s.start, |c| c.min(s.start)));
     }
     if let Some(cut) = cut {
-        removed.retain(|&(start, _)| start < cut);
-        removed.push((cut, html.len()));
+        cut_from(&mut removed, cut, html.len());
     }
     if removed.is_empty() {
         return Cow::Borrowed(html);
@@ -567,27 +639,36 @@ pub(crate) fn limit_open_tags(html: &str) -> Cow<'_, str> {
     // `<svg>` may be open, which would read their content as markup. The
     // others move with them, so that their rules keep their order in the
     // cascade.
-    let mut ranges = removed.iter().peekable();
-    let any_kept = styles.iter().any(|&(start, _)| {
-        while ranges.next_if(|&&(_, e)| e <= start).is_some() {}
-        ranges.peek().is_some_and(|&&(s, _)| s <= start)
-    });
     let mut kept = String::new();
-    if any_kept {
+    if any_kept(&styles, &removed) {
+        // Moving a block the parser may read as markup could take away an
+        // element that hides the text after it, so the rest goes from there.
+        if let Some(s) = styles
+            .iter()
+            .find(|s| !is_removed(&removed, s.start) && s.may_hold_markup(bytes))
+        {
+            cut_from(&mut removed, s.start, html.len());
+        }
         let mut moved = Vec::new();
         let mut ranges = removed.iter().peekable();
-        for &(start, end) in &styles {
-            match end {
-                Some(end) => kept.push_str(&html[start..end]),
-                // Closed, so it does not take in the rest of the document.
-                None => {
-                    kept.push_str(&html[start..]);
-                    kept.push_str("\n</style>");
+        // Where the blocks copied so far end: a block that starts before
+        // shares the end tag of the one around it, so it is already copied.
+        let mut copied_to = 0;
+        for s in &styles {
+            if s.start >= copied_to {
+                match s.end {
+                    Some(end) => kept.push_str(&html[s.start..end]),
+                    // Closed, so it does not take in the rest of the document.
+                    None => {
+                        kept.push_str(&html[s.start..]);
+                        kept.push_str("\n</style>");
+                    }
                 }
+                copied_to = s.end.unwrap_or(html.len());
             }
-            while ranges.next_if(|&&(_, e)| e <= start).is_some() {}
-            if !ranges.peek().is_some_and(|&&(s, _)| s <= start) {
-                moved.push((start, end.unwrap_or(html.len())));
+            while ranges.next_if(|&&(_, e)| e <= s.start).is_some() {}
+            if !ranges.peek().is_some_and(|&&(start, _)| start <= s.start) {
+                moved.push((s.start, s.end.unwrap_or(html.len())));
             }
         }
         removed.extend(moved);
@@ -598,11 +679,35 @@ pub(crate) fn limit_open_tags(html: &str) -> Cow<'_, str> {
     out.push_str(&html[..copied]);
     out.push_str(&kept);
     for (start, end) in removed {
-        out.push_str(&html[copied..start]);
-        copied = end;
+        if start > copied {
+            out.push_str(&html[copied..start]);
+        }
+        copied = copied.max(end);
     }
     out.push_str(&html[copied..]);
     Cow::Owned(out)
+}
+
+/// Removes everything from `cut` to `len`, past what `removed` already holds.
+fn cut_from(removed: &mut Vec<(usize, usize)>, cut: usize, len: usize) {
+    removed.retain(|&(start, _)| start < cut);
+    removed.push((cut, len));
+}
+
+/// Whether any `<style>` block starts inside a removed range. Both are in
+/// order.
+fn any_kept(styles: &[Style], removed: &[(usize, usize)]) -> bool {
+    let mut ranges = removed.iter().peekable();
+    styles.iter().any(|s| {
+        while ranges.next_if(|&&(_, e)| e <= s.start).is_some() {}
+        ranges.peek().is_some_and(|&&(start, _)| start <= s.start)
+    })
+}
+
+/// Whether `at` lies inside a removed range. They are in order.
+fn is_removed(removed: &[(usize, usize)], at: usize) -> bool {
+    let after = removed.partition_point(|&(start, _)| start <= at);
+    after > 0 && at < removed[after - 1].1
 }
 
 /// Index just past a doctype that starts `html` after whitespace, or 0.
@@ -775,6 +880,11 @@ fn scan_tag(bytes: &[u8], name_start: usize) -> Option<Tag> {
 /// Index just past the end tag `</name …>` at or after `from`, matched
 /// without regard to case.
 fn find_end_tag(bytes: &[u8], from: usize, name: &[u8]) -> Option<usize> {
+    find_end_tag_at(bytes, from, name).map(|(_, end)| end)
+}
+
+/// Where the end tag [`find_end_tag`] finds starts, and where it ends.
+fn find_end_tag_at(bytes: &[u8], from: usize, name: &[u8]) -> Option<(usize, usize)> {
     let mut i = from;
     while let Some(offset) = find(&bytes[i..], b"</") {
         let at = i + offset + 2;
@@ -783,7 +893,8 @@ fn find_end_tag(bytes: &[u8], from: usize, name: &[u8]) -> Option<usize> {
         if candidate.is_some_and(|c| c.eq_ignore_ascii_case(name))
             && after.is_some_and(|c| c == b'>' || c == b'/' || c.is_ascii_whitespace())
         {
-            return Some(at + name.len() + memchr(b'>', &bytes[at + name.len()..])? + 1);
+            let end = at + name.len() + memchr(b'>', &bytes[at + name.len()..])? + 1;
+            return Some((at - 2, end));
         }
         i = at;
     }
