@@ -541,3 +541,59 @@ fn moved_svg_style_blocks_keep_the_rules_their_markup_surrounds() {
         assert!(!out.body.contains("secret"), "body: {:?}", out.body);
     }
 }
+
+#[test]
+fn an_unterminated_cdata_section_in_a_kept_svg_style_stays_inside_it() {
+    let html = format!(
+        "<p>before</p><svg>{}<style><![CDATA[.x {{ }}</style><p>secret</p>{}",
+        "<g class=\"a\">".repeat(2_500),
+        "<div>".repeat(100_000)
+    );
+    let started = std::time::Instant::now();
+    let out = run(html);
+    assert!(out.body.contains("before"), "body: {:?}", out.body);
+    assert!(!out.body.contains("secret"), "body: {:?}", out.body);
+    let limit = if cfg!(debug_assertions) { 5_000 } else { 500 };
+    assert!(started.elapsed() < std::time::Duration::from_millis(limit));
+}
+
+#[test]
+fn style_blocks_a_kept_svg_style_seems_to_reach_past_are_kept_too() {
+    // The parser ends the SVG `<style>` at `</svg>`; the pass reads on to
+    // the next `</style>`, which belongs to an ordinary block.
+    let html = format!(
+        "<p class=\"h\">secret</p><p>before</p>{}<svg><style>.a {{ }}</svg>{}\
+         <p>hello</p><style>.h {{ display: none }}</style>",
+        "<div class=\"a\">".repeat(2_500),
+        "</div>".repeat(2_500)
+    );
+    let out = run(html);
+    assert!(out.body.contains("before"), "body: {:?}", out.body);
+    assert!(!out.body.contains("secret"), "body: {:?}", out.body);
+}
+
+#[test]
+fn many_unterminated_cdata_sections_in_svg_style_blocks_parse_in_linear_time() {
+    let html = format!(
+        "<p>before</p><svg>{}{}<div class=\"x\"><style>.h {{ }}</style></div>",
+        "<style><![CDATA[>.y { }".repeat(50_000),
+        "<g class=\"a\">".repeat(2_500)
+    );
+    let started = std::time::Instant::now();
+    let out = run(html);
+    assert!(out.body.contains("before"), "body: {:?}", out.body);
+    let limit = if cfg!(debug_assertions) { 5_000 } else { 500 };
+    assert!(started.elapsed() < std::time::Duration::from_millis(limit));
+}
+
+#[test]
+fn text_in_elements_inside_a_kept_svg_style_is_not_read_as_its_rules() {
+    let html = format!(
+        "<p class=\"h\">secret</p><p>before</p><svg>{}\
+         <style>.a {{ }}<g>junk</g>.h {{ display: none }}</style>",
+        "<g class=\"a\">".repeat(2_500)
+    );
+    let out = run(html);
+    assert!(out.body.contains("before"), "body: {:?}", out.body);
+    assert!(!out.body.contains("secret"), "body: {:?}", out.body);
+}

@@ -657,30 +657,23 @@ pub(crate) fn limit_open_tags(html: &str) -> Cow<'_, str> {
         }
         let mut moved = Vec::new();
         let mut ranges = removed.iter().peekable();
-        // Where the blocks copied so far end: a block that starts before
-        // shares the end tag of the one around it, so it is already copied.
-        let mut copied_to = 0;
         for s in &styles {
-            if s.start >= copied_to {
-                if s.foreign {
-                    // Where it was, the parser read its tags as markup and
-                    // its text as the rules; at the top, it reads both as
-                    // rules, and a tag would break the selector after it.
-                    kept.push_str("<style>");
-                    push_text(&mut kept, html, s.content, s.content_end(bytes));
-                    kept.push_str("</style>");
-                } else {
-                    match s.end {
-                        Some(end) => kept.push_str(&html[s.start..end]),
-                        // Closed, so it does not take in the rest of the
-                        // document.
-                        None => {
-                            kept.push_str(&html[s.start..]);
-                            kept.push_str("\n</style>");
-                        }
+            if s.foreign {
+                // Where it was, the parser read its tags as markup and its
+                // text as the rules; at the top, it reads both as rules, and
+                // a tag would break the selector after it.
+                kept.push_str("<style>");
+                push_text(&mut kept, html, s.content, s.content_end(bytes));
+                kept.push_str("</style>");
+            } else {
+                match s.end {
+                    Some(end) => kept.push_str(&html[s.start..end]),
+                    // Closed, so it does not take in the rest of the document.
+                    None => {
+                        kept.push_str(&html[s.start..]);
+                        kept.push_str("\n</style>");
                     }
                 }
-                copied_to = s.end.unwrap_or(html.len());
             }
             while ranges.next_if(|&&(_, e)| e <= s.start).is_some() {}
             if !ranges.peek().is_some_and(|&&(start, _)| start <= s.start) {
@@ -704,34 +697,75 @@ pub(crate) fn limit_open_tags(html: &str) -> Cow<'_, str> {
     Cow::Owned(out)
 }
 
-/// Appends the text of `html[from..to]` read as markup in `<svg>`: without
-/// its tags and comments, with the content of its CDATA sections.
+/// Appends the rules of a `<style>` in `<svg>` whose content is
+/// `html[from..to]`: the text the parser puts right inside it, with the
+/// content of its CDATA sections, up to a `<style>` nested in it, which is
+/// copied on its own. Text after the parser ended it (at `</svg>` or at an
+/// HTML tag) can only come after its rules there.
 fn push_text(out: &mut String, html: &str, from: usize, to: usize) {
+    // Also where a CDATA section holds one, so that no two blocks read the
+    // same input.
+    let to = next_style_tag(&html.as_bytes()[..to], from).unwrap_or(to);
     let bytes = &html.as_bytes()[..to];
+    // Elements open inside it, whose text is not its own.
+    let mut depth = 0usize;
     let mut i = from;
     while let Some(offset) = memchr(b'<', &bytes[i..]) {
         let at = i + offset;
-        out.push_str(&html[i..at]);
+        if depth == 0 {
+            out.push_str(&html[i..at]);
+        }
         let rest = &bytes[at..];
+        let is_end = rest.get(1) == Some(&b'/');
+        let name_start = at + 1 + usize::from(is_end);
         i = if rest.starts_with(b"<![CDATA[") {
             let text = at + 9;
-            match find(&bytes[text..], b"]]>") {
-                Some(end) => {
-                    out.push_str(&html[text..text + end]);
-                    text + end + 3
-                }
-                None => {
-                    out.push_str(&html[text..]);
-                    to
-                }
+            let end = find(&bytes[text..], b"]]>").map_or(to, |end| text + end);
+            if depth == 0 {
+                out.push_str(&html[text..end]);
             }
+            (end + 3).min(to)
         } else if rest.starts_with(b"<!--") {
             comment_end(&bytes[at + 4..]).map_or(to, |end| at + 4 + end)
-        } else {
+        } else if bytes.get(name_start).is_some_and(u8::is_ascii_alphabetic) {
+            let Some(tag) = scan_tag(bytes, name_start) else {
+                break;
+            };
+            if is_end {
+                depth = depth.saturating_sub(1);
+            } else if !tag.self_closing {
+                depth += 1;
+            }
+            tag.end
+        } else if matches!(rest.get(1), Some(b'!' | b'?' | b'/')) {
             memchr(b'>', rest).map_or(to, |end| at + end + 1)
+        } else {
+            if depth == 0 {
+                out.push('<');
+            }
+            at + 1
         };
     }
-    out.push_str(&html[i..to]);
+    if depth == 0 {
+        out.push_str(&html[i..to]);
+    }
+}
+
+/// Where the next `<style` start tag begins at or after `from`.
+fn next_style_tag(bytes: &[u8], from: usize) -> Option<usize> {
+    let mut i = from;
+    while let Some(offset) = memchr(b'<', &bytes[i..]) {
+        let at = i + offset;
+        let name = bytes.get(at + 1..at + 6);
+        let after = bytes.get(at + 6).copied();
+        if name.is_some_and(|n| n.eq_ignore_ascii_case(b"style"))
+            && after.is_none_or(|c| c == b'>' || c == b'/' || c.is_ascii_whitespace())
+        {
+            return Some(at);
+        }
+        i = at + 1;
+    }
+    None
 }
 
 /// Removes everything from `cut` to `len`, past what `removed` already holds.
