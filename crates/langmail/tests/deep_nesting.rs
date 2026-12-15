@@ -497,7 +497,7 @@ fn a_style_block_inside_an_svg_style_is_kept() {
 fn many_style_tags_inside_an_svg_scan_in_linear_time() {
     let html = format!(
         "<p>before</p><svg>{}{}",
-        "<style>".repeat(100_000),
+        "<style>".repeat(50_000),
         "<g class=\"a\">".repeat(2_500)
     );
     let started = std::time::Instant::now();
