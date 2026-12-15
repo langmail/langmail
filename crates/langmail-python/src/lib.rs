@@ -1,7 +1,7 @@
 use pyo3::prelude::*;
 
 /// A primary call-to-action link extracted from an HTML email.
-#[pyclass(module = "langmail", get_all, skip_from_py_object)]
+#[pyclass(module = "langmail", get_all)]
 #[derive(Clone)]
 pub struct CallToAction {
     /// The URL the action points to.
@@ -23,7 +23,7 @@ impl CallToAction {
 }
 
 /// An email address with optional display name.
-#[pyclass(module = "langmail", get_all, skip_from_py_object)]
+#[pyclass(module = "langmail", get_all)]
 #[derive(Clone)]
 pub struct Address {
     /// Display name (e.g. "Alice").
@@ -43,7 +43,7 @@ impl Address {
 }
 
 /// A single message extracted from a quoted reply chain.
-#[pyclass(module = "langmail", get_all, skip_from_py_object)]
+#[pyclass(module = "langmail", get_all)]
 #[derive(Clone)]
 pub struct ThreadMessage {
     /// The sender attribution (e.g. "Max Mustermann <test@example.com>").
@@ -77,7 +77,7 @@ pub enum RenderMode {
 }
 
 /// Options for `to_llm_context_with_options`.
-#[pyclass(module = "langmail", get_all, set_all, skip_from_py_object)]
+#[pyclass(module = "langmail", get_all, set_all)]
 #[derive(Clone)]
 pub struct LlmContextOptions {
     /// How to render the email body. Default: RenderMode.LatestOnly.
@@ -98,7 +98,7 @@ impl LlmContextOptions {
 }
 
 /// Preprocessed email output optimized for LLM consumption.
-#[pyclass(module = "langmail", get_all, skip_from_py_object)]
+#[pyclass(module = "langmail", get_all)]
 #[derive(Clone)]
 pub struct ProcessedEmail {
     /// The cleaned email body text, with quotes and signature removed. A
@@ -167,7 +167,7 @@ pub enum LinkMode {
 }
 
 /// Options for customizing preprocessing behavior.
-#[pyclass(module = "langmail", get_all, set_all, skip_from_py_object)]
+#[pyclass(module = "langmail", get_all, set_all)]
 #[derive(Clone)]
 pub struct PreprocessOptions {
     /// Whether to strip quoted reply content. Default: True.
