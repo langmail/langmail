@@ -1,6 +1,11 @@
 # Changelog
 
 All notable changes to this project will be automatically documented in this file.
+## [0.16.2] - 2026-12-15
+
+### Bug Fixes
+
+- **python**: Stop relying on pyo3's deprecated extension-module feature (#151)([7490e02](https://github.com/langmail/langmail/commit/7490e0234f5ab271efa8a9643eed5cd18f64df4d))
 ## [0.16.1] - 2026-12-15
 
 ### Bug Fixes
