@@ -158,15 +158,60 @@ fn escaped_markup_in_a_quote_is_not_parsed_as_nesting() {
 }
 
 #[test]
-fn nesting_the_pre_pass_cannot_count_is_capped_too() {
+fn scope_boundaries_far_below_an_end_tag_are_counted() {
     // `</div>` does not close a `<div>` outside an `<object>`, so each
-    // repetition nests 72 levels deeper; the pre-pass looks for the
-    // `<object>` only among the innermost 64 open elements.
+    // repetition nests 72 levels deeper, however far the `<object>` is from
+    // the `</div>` (issue #141).
     let out = run(format!(
         "{}<p>x</p>",
-        format!("<div><object>{}</div>", "<span>".repeat(70)).repeat(100)
+        format!("<div><object>{}</div>", "<span>".repeat(70)).repeat(500)
     ));
     assert!(out.body.contains('x'), "body: {:?}", out.body);
+}
+
+#[test]
+fn elements_closed_implicitly_far_below_are_counted() {
+    // The second start tag closes the first element with the 70 `<span>`s
+    // in it, the first end tag closes the second, and the parser ignores
+    // the last one, so each repetition nests 70 levels deeper. When the
+    // pre-pass looked for the element only among the innermost 64 open ones,
+    // it lost count, and at this size most took about a second to parse in
+    // a release build (issue #141).
+    let s = "<span>".repeat(70);
+    let mut constructs = vec![format!("<p>{s}<div>{s}</p>")];
+    for (first, second) in [
+        ("p", "p"),
+        ("li", "li"),
+        ("dd", "dd"),
+        ("dt", "dt"),
+        ("dd", "dt"),
+        ("option", "option"),
+        // Outside a table the parser ignores these start tags.
+        ("td", "td"),
+        ("th", "th"),
+        ("th", "td"),
+        ("tr", "tr"),
+    ] {
+        constructs.push(format!("<{first}>{s}<{second}>{s}</{second}>{s}</{first}>"));
+    }
+    for construct in constructs {
+        let out = run(format!(
+            "{}<p>x</p>",
+            construct.repeat(1_000_000 / construct.len())
+        ));
+        assert!(out.body.contains('x'), "{construct}: {:?}", out.body);
+    }
+    // The parser rearranges the misnested `</a>` and `</nobr>`, so the
+    // pre-pass drops everything after the first one past its limit
+    // (`limit_open_tags`); the text before the nesting stays.
+    for name in ["a", "nobr"] {
+        let construct = format!("<{name}>{s}<{name}>{s}</{name}>{s}</{name}>");
+        let out = run(format!(
+            "<p>x</p>{}",
+            construct.repeat(1_000_000 / construct.len())
+        ));
+        assert!(out.body.contains('x'), "{construct}: {:?}", out.body);
+    }
 }
 
 #[test]

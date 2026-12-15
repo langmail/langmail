@@ -157,16 +157,6 @@ const STRUCTURAL: &[&[u8]] = &[
     b"title",
 ];
 
-/// What an end tag does to the stack of open elements.
-enum EndTag {
-    /// The parser ignores it.
-    Ignored,
-    /// It closes the element at this index and everything above it.
-    Closes(usize),
-    /// Not found among the innermost [`IMPLIED_WINDOW`] elements.
-    Unknown,
-}
-
 /// Elements the parser treats as special: an end tag of any other name
 /// (`</span>`) is ignored once its search for an element of that name
 /// reaches one of them.
@@ -256,29 +246,27 @@ const SPECIAL: &[&[u8]] = &[
     b"xmp",
 ];
 
-/// Finds the element the end tag `name` closes as the parser does: special
-/// and formatting elements only within their scope, which [`STRUCTURAL`]
-/// elements bound (and `<ul>`/`<ol>` for `</li>`, `<button>` for `</p>`),
-/// any other element only up to the first [`SPECIAL`] one.
-fn end_tag_target(stack: &[Open], name: &[u8]) -> EndTag {
-    let scoped = SPECIAL.contains(&name) || FORMATTING.contains(&name);
-    let window = stack.len().saturating_sub(IMPLIED_WINDOW);
-    for (at, o) in stack.iter().enumerate().skip(window).rev() {
-        let n = o.name.as_slice();
-        if n == name {
-            return EndTag::Closes(at);
-        }
-        let stops = STRUCTURAL.contains(&n)
-            || if scoped {
-                (name == b"li" && matches!(n, b"ul" | b"ol")) || (name == b"p" && n == b"button")
-            } else {
-                SPECIAL.contains(&n)
-            };
-        if stops {
-            return EndTag::Ignored;
-        }
-    }
-    EndTag::Unknown
+/// Finds the index of the element the end tag `name` closes as the parser
+/// does, or `None` when the parser ignores it: special and formatting
+/// elements only within their scope, which [`STRUCTURAL`] elements bound
+/// (and `<ul>`/`<ol>` for `</li>`, `<button>` for `</p>`), any other element
+/// only up to the first [`SPECIAL`] one. Takes constant time at any depth,
+/// so the pass stays linear (issue #141).
+fn end_tag_target(stack: &[Open], counts: &Counts, name: &[u8]) -> Option<usize> {
+    let target = counts.nearest(name)?;
+    let top = stack.last()?;
+    let stop = if SPECIAL.contains(&name) || FORMATTING.contains(&name) {
+        let extra = match name {
+            b"li" => counts.nearest_of(&[b"ul", b"ol"]),
+            b"p" => counts.nearest(b"button"),
+            _ => None,
+        };
+        top.structural.max(extra)
+    } else {
+        top.special
+    };
+    // A target that bounds its own scope (`</td>`) is its own stop.
+    (stop <= Some(target)).then_some(target)
 }
 
 /// Formatting elements: the parser reopens one left open around later text,
@@ -317,6 +305,11 @@ struct Skip {
 
 struct Open {
     name: Vec<u8>,
+    /// The index of the nearest [`STRUCTURAL`] element at or below this one
+    /// in the stack of open elements.
+    structural: Option<usize>,
+    /// The same for [`SPECIAL`] and [`STRUCTURAL`] elements.
+    special: Option<usize>,
     /// Where its start tag begins.
     start: usize,
     /// Dropped alone: its start tag goes, its content stays.
@@ -327,7 +320,7 @@ struct Open {
 
 /// Removes the start tags that nest deeper than [`MAX_PARSE_DEPTH`] by a
 /// linear count of open elements that approximates the parser's, so that
-/// parsing stays linear (issues #120, #126). Returns `html` unchanged
+/// parsing stays linear (issues #120, #126, #141). Returns `html` unchanged
 /// otherwise.
 ///
 /// A start tag without attributes goes with its end tag, and its content
@@ -431,14 +424,8 @@ pub(crate) fn limit_open_tags(html: &str) -> Cow<'_, str> {
             if !counts.is_open(&name) {
                 continue;
             }
-            let (at, certain) = match end_tag_target(&stack, &name) {
-                EndTag::Ignored => continue,
-                EndTag::Closes(at) => (at, true),
-                // Past the window: pop to the innermost element of that name.
-                EndTag::Unknown => match stack.iter().rposition(|o| o.name == name) {
-                    Some(at) => (at, false),
-                    None => continue,
-                },
+            let Some(at) = end_tag_target(&stack, &counts, &name) else {
+                continue;
             };
             let popped: Vec<Open> = stack.drain(at..).collect();
             for o in &popped {
@@ -447,11 +434,10 @@ pub(crate) fn limit_open_tags(html: &str) -> Cow<'_, str> {
             let (matched, above) = popped.split_first().expect("at < len");
             // The parser rearranges misnested formatting elements (the
             // adoption agency algorithm).
-            let rearranged = !certain
-                || (FORMATTING.contains(&name.as_slice())
-                    && above
-                        .iter()
-                        .any(|o| !IMPLIED_END.contains(&o.name.as_slice())));
+            let rearranged = FORMATTING.contains(&name.as_slice())
+                && above
+                    .iter()
+                    .any(|o| !IMPLIED_END.contains(&o.name.as_slice()));
             if let Some(s) = &skip {
                 // A formatting element left open inside would be reopened
                 // around the text after it.
@@ -542,13 +528,26 @@ pub(crate) fn limit_open_tags(html: &str) -> Cow<'_, str> {
                 removed.push((start, tag.end));
             }
         }
+        let below = stack.last();
+        let at = Some(stack.len());
+        let structural = STRUCTURAL.contains(&name.as_slice());
         let o = Open {
+            structural: if structural {
+                at
+            } else {
+                below.and_then(|b| b.structural)
+            },
+            special: if structural || SPECIAL.contains(&name.as_slice()) {
+                at
+            } else {
+                below.and_then(|b| b.special)
+            },
             name,
             start,
             dropped,
             seen: !dropped && skip.is_none(),
         };
-        counts.push(&o);
+        counts.push(&o, stack.len());
         stack.push(o);
     }
 
@@ -622,9 +621,9 @@ fn doctype_end(html: &str) -> usize {
 
 /// The counts kept alongside the stack of open elements.
 struct Counts {
-    /// How many elements of each name are open, so an end tag without a
-    /// matching start tag costs no scan of the stack.
-    open: HashMap<Vec<u8>, usize>,
+    /// The indices in the stack of the open elements of each name, innermost
+    /// last, so that finding the nearest one costs no scan of the stack.
+    open: HashMap<Vec<u8>, Vec<usize>>,
     /// How many `<svg>` and `<math>` elements are open.
     foreign: usize,
     /// How many open elements the parser sees ([`Open::seen`]).
@@ -633,11 +632,21 @@ struct Counts {
 
 impl Counts {
     fn is_open(&self, name: &[u8]) -> bool {
-        self.open.get(name).copied().unwrap_or(0) > 0
+        self.nearest(name).is_some()
     }
 
-    fn push(&mut self, o: &Open) {
-        *self.open.entry(o.name.clone()).or_insert(0) += 1;
+    /// The index of the innermost open element named `name`.
+    fn nearest(&self, name: &[u8]) -> Option<usize> {
+        self.open.get(name).and_then(|at| at.last().copied())
+    }
+
+    /// The index of the innermost open element with one of `names`.
+    fn nearest_of(&self, names: &[&[u8]]) -> Option<usize> {
+        names.iter().filter_map(|n| self.nearest(n)).max()
+    }
+
+    fn push(&mut self, o: &Open, at: usize) {
+        self.open.entry(o.name.clone()).or_default().push(at);
         if o.name == b"svg" || o.name == b"math" {
             self.foreign += 1;
         }
@@ -645,8 +654,10 @@ impl Counts {
     }
 
     fn close(&mut self, o: &Open) {
-        if let Some(count) = self.open.get_mut(&o.name) {
-            *count = count.saturating_sub(1);
+        // A drain closes the innermost elements, so each name's closed
+        // indices are the last ones of its list.
+        if let Some(at) = self.open.get_mut(&o.name) {
+            at.pop();
         }
         if o.name == b"svg" || o.name == b"math" {
             self.foreign = self.foreign.saturating_sub(1);
@@ -696,28 +707,17 @@ const P_SCOPE: &[&[u8]] = &[
     b"th",
 ];
 
-/// How many of the innermost open elements an implied end tag looks at.
-const IMPLIED_WINDOW: usize = 64;
-
 fn pop_to_nearest(
     stack: &mut Vec<Open>,
     counts: &mut Counts,
     names: &[&[u8]],
     bounds: &[&[u8]],
 ) -> bool {
-    if !names.iter().any(|n| counts.is_open(n)) {
-        return true;
-    }
-    // Looks only at the innermost elements, so the pass stays linear.
-    let window = stack.len().saturating_sub(IMPLIED_WINDOW);
-    let Some(at) = stack[window..]
-        .iter()
-        .rposition(|o| names.contains(&o.name.as_slice()) || bounds.contains(&o.name.as_slice()))
-        .map(|at| window + at)
-    else {
+    // In constant time at any depth, so the pass stays linear (issue #141).
+    let Some(at) = counts.nearest_of(names) else {
         return true;
     };
-    if !names.contains(&stack[at].name.as_slice()) {
+    if counts.nearest_of(bounds) > Some(at) {
         return true;
     }
     let mut implied = true;
