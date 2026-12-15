@@ -161,7 +161,9 @@ fn escaped_markup_in_a_quote_is_not_parsed_as_nesting() {
 fn scope_boundaries_far_below_an_end_tag_are_counted() {
     // `</div>` does not close a `<div>` outside an `<object>`, so each
     // repetition nests 72 levels deeper, however far the `<object>` is from
-    // the `</div>` (issue #141).
+    // the `</div>` (issue #141). At 500 repetitions the `<object>`s stay
+    // below the limit for elements that go with their content; past it, the
+    // never-closed `<object>` takes the text after it along.
     let out = run(format!(
         "{}<p>x</p>",
         format!("<div><object>{}</div>", "<span>".repeat(70)).repeat(500)
@@ -171,27 +173,27 @@ fn scope_boundaries_far_below_an_end_tag_are_counted() {
 
 #[test]
 fn elements_closed_implicitly_far_below_are_counted() {
-    // The second start tag closes the first element with the 70 `<span>`s
-    // in it, the first end tag closes the second, and the parser ignores
-    // the last one, so each repetition nests 70 levels deeper. When the
-    // pre-pass looked for the element only among the innermost 64 open ones,
-    // it lost count, and at this size most took about a second to parse in
-    // a release build (issue #141).
+    // Each construct nests 70 levels or more per repetition in the parser,
+    // which the pre-pass lost count of when it looked for the element only
+    // among the innermost 64 open ones. At this size most took about a
+    // second to parse in a release build (issue #141).
     let s = "<span>".repeat(70);
+    // The `<div>` closes the `<p>`, and the parser ignores the `</p>`.
     let mut constructs = vec![format!("<p>{s}<div>{s}</p>")];
+    // The second start tag closes the first element, the first end tag
+    // closes the second, and the parser ignores the last one.
     for (first, second) in [
         ("p", "p"),
         ("li", "li"),
         ("dd", "dd"),
         ("dt", "dt"),
         ("dd", "dt"),
-        ("option", "option"),
-        // Outside a table the parser ignores these start tags.
-        ("td", "td"),
-        ("th", "th"),
-        ("th", "td"),
-        ("tr", "tr"),
     ] {
+        constructs.push(format!("<{first}>{s}<{second}>{s}</{second}>{s}</{first}>"));
+    }
+    // Outside a table, the parser ignores these tags, so every `<span>`
+    // nests.
+    for (first, second) in [("td", "td"), ("th", "th"), ("th", "td"), ("tr", "tr")] {
         constructs.push(format!("<{first}>{s}<{second}>{s}</{second}>{s}</{first}>"));
     }
     for construct in constructs {
@@ -202,13 +204,40 @@ fn elements_closed_implicitly_far_below_are_counted() {
         assert!(out.body.contains('x'), "{construct}: {:?}", out.body);
     }
     // The parser rearranges the misnested `</a>` and `</nobr>`, so the
-    // pre-pass drops everything after the first one past its limit
-    // (`limit_open_tags`); the text before the nesting stays.
+    // pre-pass drops everything from the first element such an end tag
+    // closes past its limit (`limit_open_tags`); the text before stays.
     for name in ["a", "nobr"] {
         let construct = format!("<{name}>{s}<{name}>{s}</{name}>{s}</{name}>");
         let out = run(format!(
             "<p>x</p>{}",
             construct.repeat(1_000_000 / construct.len())
+        ));
+        assert!(out.body.contains('x'), "{construct}: {:?}", out.body);
+    }
+}
+
+#[test]
+fn elements_the_parser_does_not_close_implicitly_are_counted() {
+    // The parser closes an open `<li>`, `<dd>` or `<dt>` only up to a
+    // special element other than `<address>`, `<div>` and `<p>`, an
+    // `<option>` only when it is the current node, and ignores a `<td>`
+    // outside a table, so each of these nests in every repetition. At
+    // 1.5 MB in a release build, the first three took minutes before issue
+    // #141, and the others over 30 s once its lookups were exact but these
+    // rules were not yet the parser's.
+    let optgroups = "<optgroup>".repeat(70);
+    let rts = "<rt>".repeat(70);
+    for construct in [
+        "<li><section>".to_string(),
+        "<option><div>".to_string(),
+        "<td><div>".to_string(),
+        format!("<li><dd>{optgroups}<li>"),
+        format!("<dd><li>{rts}<dd>"),
+        format!("<option>{rts}<option>"),
+    ] {
+        let out = run(format!(
+            "{}<p>x</p>",
+            construct.repeat(300_000 / construct.len())
         ));
         assert!(out.body.contains('x'), "{construct}: {:?}", out.body);
     }
@@ -245,6 +274,24 @@ fn hidden_text_after_an_ignored_end_tag_stays_hidden() {
         format!(
             "{}<span style=\"display:none\"><div></span>secret</div></span>",
             "<div class=\"a\">".repeat(2_500)
+        ),
+        // A `<template>` bounds the scope of `</div>`.
+        format!(
+            "{}<div style=\"display:none\"><template>{}</div></template>secret</div>",
+            "<div class=\"a\">".repeat(2_500),
+            "<span>".repeat(70)
+        ),
+        // A `<dd>` stops the search of `<li>` for an open one.
+        format!(
+            "{}<ul><li hidden><dd>{}<li>secret</li></ul>",
+            "<div class=\"a\">".repeat(2_500),
+            "<optgroup>".repeat(70)
+        ),
+        // An `<option>` closes only an `<option>` that is the current node.
+        format!(
+            "{}<option style=\"display:none\">{}<option>secret",
+            "<div class=\"a\">".repeat(2_500),
+            "<rt>".repeat(70)
         ),
     ] {
         let out = run(format!("<p>before</p>{html}"));

@@ -146,6 +146,7 @@ const STRUCTURAL: &[&[u8]] = &[
     b"select",
     b"svg",
     b"math",
+    b"template",
     b"mi",
     b"mo",
     b"mn",
@@ -310,6 +311,10 @@ struct Open {
     structural: Option<usize>,
     /// The same for [`SPECIAL`] and [`STRUCTURAL`] elements.
     special: Option<usize>,
+    /// The same for the elements at which a `<li>`, `<dd>` or `<dt>` start
+    /// tag stops looking for one to close: [`SPECIAL`] and [`STRUCTURAL`]
+    /// ones other than [`LIST_ITEM_PASSES`].
+    list_item_stop: Option<usize>,
     /// Where its start tag begins.
     start: usize,
     /// Dropped alone: its start tag goes, its content stays.
@@ -500,6 +505,14 @@ pub(crate) fn limit_open_tags(html: &str) -> Cow<'_, str> {
             // The parser ignores a second one.
             continue;
         }
+        if TABLE_PARTS.contains(&name.as_slice())
+            && counts.foreign == 0
+            && !counts.is_open(b"table")
+            && !counts.is_open(b"template")
+        {
+            // The parser ignores them outside a table.
+            continue;
+        }
         let implied = close_implied(&mut stack, &mut counts, &name);
         if let Some(s) = skip.as_ref().filter(|s| s.index >= stack.len()) {
             // Closed by this start tag, as a `<p>` by a `<div>`.
@@ -529,25 +542,29 @@ pub(crate) fn limit_open_tags(html: &str) -> Cow<'_, str> {
             }
         }
         let below = stack.last();
-        let at = Some(stack.len());
+        let at = stack.len();
         let structural = STRUCTURAL.contains(&name.as_slice());
+        let special = structural || SPECIAL.contains(&name.as_slice());
+        let inherit = |is: bool, of: fn(&Open) -> Option<usize>| {
+            if is {
+                Some(at)
+            } else {
+                below.and_then(of)
+            }
+        };
         let o = Open {
-            structural: if structural {
-                at
-            } else {
-                below.and_then(|b| b.structural)
-            },
-            special: if structural || SPECIAL.contains(&name.as_slice()) {
-                at
-            } else {
-                below.and_then(|b| b.special)
-            },
+            structural: inherit(structural, |b| b.structural),
+            special: inherit(special, |b| b.special),
+            list_item_stop: inherit(
+                special && !LIST_ITEM_PASSES.contains(&name.as_slice()),
+                |b| b.list_item_stop,
+            ),
             name,
             start,
             dropped,
             seen: !dropped && skip.is_none(),
         };
-        counts.push(&o, stack.len());
+        counts.push(&o, at);
         stack.push(o);
     }
 
@@ -666,29 +683,65 @@ impl Counts {
     }
 }
 
+/// Start tags of table parts, which the parser ignores outside a table.
+const TABLE_PARTS: &[&[u8]] = &[
+    b"caption",
+    b"colgroup",
+    b"tbody",
+    b"td",
+    b"tfoot",
+    b"th",
+    b"thead",
+    b"tr",
+];
+
+/// Special elements that a `<li>`, `<dd>` or `<dt>` start tag looks past
+/// for one to close, and those it closes.
+const LIST_ITEM_PASSES: &[&[u8]] = &[b"address", b"div", b"p", b"li", b"dd", b"dt"];
+
 /// Pops the elements that the start tag `name` implicitly closes, as the
 /// parser does for an unclosed `<p>`, `<li>` or `<td>`: up to the nearest of
 /// them, unless an element that bounds its scope comes first. Returns
-/// whether every popped element is one of [`IMPLIED_END`].
+/// whether every popped element is one of [`IMPLIED_END`]. Takes constant
+/// time at any depth, besides the elements it pops, so the pass stays
+/// linear (issue #141).
 fn close_implied(stack: &mut Vec<Open>, counts: &mut Counts, name: &[u8]) -> bool {
-    let (closes, bounds): (&[&[u8]], &[&[u8]]) = match name {
-        b"li" => (&[b"li"], &[b"ol", b"ul", b"table", b"td", b"th"]),
-        b"dd" | b"dt" => (&[b"dd", b"dt"], &[b"dl", b"table", b"td", b"th"]),
-        b"option" => (&[b"option"], &[b"select", b"table"]),
-        b"td" | b"th" => (&[b"td", b"th"], &[b"table"]),
-        b"tr" => (&[b"tr"], &[b"table"]),
+    let target = match name {
+        b"li" | b"dd" | b"dt" => {
+            // Up to the nearest special element but `<address>`, `<div>`
+            // and `<p>`, which includes the other kind of list item.
+            let (closes, other): (&[&[u8]], &[&[u8]]) = if name == b"li" {
+                (&[b"li"], &[b"dd", b"dt"])
+            } else {
+                (&[b"dd", b"dt"], &[b"li"])
+            };
+            let stop = stack
+                .last()
+                .and_then(|o| o.list_item_stop)
+                .max(counts.nearest_of(other));
+            counts.nearest_of(closes).filter(|&at| Some(at) > stop)
+        }
+        // Only when it is the current node.
+        b"option" => stack
+            .last()
+            .filter(|o| o.name == b"option")
+            .map(|_| stack.len() - 1),
+        b"td" | b"th" => nearest_in_scope(counts, &[b"td", b"th"], &[b"table"]),
+        b"tr" => nearest_in_scope(counts, &[b"tr"], &[b"table"]),
         // A new link or `<nobr>` closes the open one.
-        b"a" => (&[b"a"], &[b"table", b"td", b"th"]),
-        b"nobr" => (&[b"nobr"], &[b"table", b"td", b"th"]),
-        _ => (&[], &[]),
+        b"a" => nearest_in_scope(counts, &[b"a"], &[b"table", b"td", b"th"]),
+        b"nobr" => nearest_in_scope(counts, &[b"nobr"], &[b"table", b"td", b"th"]),
+        _ => None,
     };
-    let mut implied = pop_to_nearest(stack, counts, closes, bounds);
+    let mut implied = target.is_none_or(|at| pop_from(stack, counts, at));
     if name == b"tr" {
         // The row's cell was closed with the row.
         return implied;
     }
     if CLOSES_P.contains(&name) {
-        implied &= pop_to_nearest(stack, counts, &[b"p"], P_SCOPE);
+        if let Some(at) = nearest_in_scope(counts, &[b"p"], P_SCOPE) {
+            implied &= pop_from(stack, counts, at);
+        }
     }
     implied
 }
@@ -707,19 +760,16 @@ const P_SCOPE: &[&[u8]] = &[
     b"th",
 ];
 
-fn pop_to_nearest(
-    stack: &mut Vec<Open>,
-    counts: &mut Counts,
-    names: &[&[u8]],
-    bounds: &[&[u8]],
-) -> bool {
-    // In constant time at any depth, so the pass stays linear (issue #141).
-    let Some(at) = counts.nearest_of(names) else {
-        return true;
-    };
-    if counts.nearest_of(bounds) > Some(at) {
-        return true;
-    }
+/// The index of the innermost open element with one of `names`, unless an
+/// element with one of `bounds` is open inside it.
+fn nearest_in_scope(counts: &Counts, names: &[&[u8]], bounds: &[&[u8]]) -> Option<usize> {
+    let at = counts.nearest_of(names)?;
+    (counts.nearest_of(bounds) < Some(at)).then_some(at)
+}
+
+/// Pops the element at `at` and everything above it. Returns whether every
+/// popped element is one of [`IMPLIED_END`].
+fn pop_from(stack: &mut Vec<Open>, counts: &mut Counts, at: usize) -> bool {
     let mut implied = true;
     for o in stack.drain(at..) {
         implied &= IMPLIED_END.contains(&o.name.as_slice());
@@ -936,6 +986,23 @@ mod tests {
     }
 
     #[test]
+    fn elements_closed_implicitly_far_below_are_counted() {
+        // The parser nests 70 levels per repetition (issue #141).
+        let s = "<span>".repeat(70);
+        let html = format!("<p>{s}<p>{s}</p>{s}</p>").repeat(40);
+        assert!(matches!(limit_open_tags(&html), Cow::Owned(_)));
+    }
+
+    #[test]
+    fn an_option_closes_only_the_current_option() {
+        // The parser never closes the first `<option>` early, so this nests
+        // no deeper than one repetition.
+        let s = "<span>".repeat(70);
+        let html = format!("<option>{s}<option>{s}</option>{s}</option>").repeat(40);
+        assert!(matches!(limit_open_tags(&html), Cow::Borrowed(_)));
+    }
+
+    #[test]
     fn plain_tags_past_the_parse_depth_are_dropped() {
         let html = nested(MAX_PARSE_DEPTH + 10, "x");
         let out = limit_open_tags(&html);
@@ -960,10 +1027,16 @@ mod tests {
 
     #[test]
     fn formatting_and_structural_tags_go_with_their_content() {
-        for tag in ["b", "font", "table", "td", "object", "svg"] {
+        for tag in ["b", "font", "table", "td", "object", "svg", "template"] {
+            // The parser ignores a `<td>` outside a table.
+            let (table, open) = if tag == "td" {
+                ("<table><tr>", 2)
+            } else {
+                ("", 0)
+            };
             let html = format!(
-                "{}<{tag}>x</{tag}>after",
-                "<div class=\"a\">".repeat(MAX_ATTRIBUTED_DEPTH)
+                "{table}{}<{tag}>x</{tag}>after",
+                "<div class=\"a\">".repeat(MAX_ATTRIBUTED_DEPTH - open)
             );
             let out = limit_open_tags(&html);
             assert!(!out.contains('x'), "{tag}");
