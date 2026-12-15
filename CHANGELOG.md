@@ -1,6 +1,12 @@
 # Changelog
 
 All notable changes to this project will be automatically documented in this file.
+## [0.16.1] - 2026-12-15
+
+### Bug Fixes
+
+- Count HTML nesting at any depth before parsing (#154)([05740c4](https://github.com/langmail/langmail/commit/05740c4e5c22ea8df6cc297b54527e6aa82f318d))
+- **python**: Upgrade pyo3 to 0.30 for RUSTSEC-2026-0176 and -0177 (#150)([e9a06da](https://github.com/langmail/langmail/commit/e9a06dabefc6ac6473e9715a268d34f32bef338a))
 ## [0.16.0] - 2026-12-14
 
 ### Features
