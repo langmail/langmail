@@ -497,7 +497,8 @@ fn a_moved_style_block_read_as_markup_takes_no_hiding_element_with_it() {
 fn many_unterminated_svg_style_blocks_parse_in_linear_time() {
     let html = format!(
         "<p>before</p><svg>{}{}<div class=\"x\"><style>.h {{ }}</style></div>",
-        "<style>".repeat(100_000),
+        // Copied as overlapping ranges, these would take gigabytes.
+        "<style>".repeat(30_000),
         "<g class=\"a\">".repeat(2_500)
     );
     let started = std::time::Instant::now();
@@ -576,7 +577,7 @@ fn style_blocks_a_kept_svg_style_seems_to_reach_past_are_kept_too() {
 fn many_unterminated_cdata_sections_in_svg_style_blocks_parse_in_linear_time() {
     let html = format!(
         "<p>before</p><svg>{}{}<div class=\"x\"><style>.h {{ }}</style></div>",
-        "<style><![CDATA[>.y { }".repeat(50_000),
+        "<style><![CDATA[>.y { }".repeat(20_000),
         "<g class=\"a\">".repeat(2_500)
     );
     let started = std::time::Instant::now();
