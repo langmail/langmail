@@ -363,6 +363,7 @@ pub(crate) fn limit_open_tags(html: &str) -> Cow<'_, str> {
     // their rules apply to the whole document, so dropping one could show
     // text it hides elsewhere. Those inside what goes are kept.
     let mut styles: Vec<(usize, Option<usize>)> = Vec::new();
+    let mut style_ends = EndTagCache::default();
     let mut i = 0;
 
     while let Some(offset) = memchr(b'<', &bytes[i..]) {
@@ -409,10 +410,8 @@ pub(crate) fn limit_open_tags(html: &str) -> Cow<'_, str> {
                 }
             }
             if !is_end && name == b"style" && counts.foreign > 0 {
-                // The parser may have left the `<svg>` at an HTML tag the
-                // count does not follow; kept at the top, it can only hide
-                // more.
-                styles.push((start, find_end_tag(bytes, tag.end, &name)));
+                // As below.
+                styles.push((start, style_ends.find(bytes, tag.end)));
             }
             if !is_end && RAW_TEXT.contains(&name.as_slice()) && counts.foreign == 0 {
                 let end = find_end_tag(bytes, tag.end, &name);
@@ -491,9 +490,13 @@ pub(crate) fn limit_open_tags(html: &str) -> Cow<'_, str> {
         if name == b"plaintext" && counts.foreign == 0 {
             break;
         }
-        if name == b"style" && counts.foreign > 0 && skip.is_some() {
-            // As in cut mode above.
-            styles.push((start, find_end_tag(bytes, tag.end, &name)));
+        if name == b"style" && counts.foreign > 0 {
+            // The parser may have left the `<svg>` at an HTML tag the count
+            // does not follow, and read this as a style sheet. Every one is
+            // recorded, so that if any moves to the top, all move in their
+            // order in the cascade (issue #144); a genuine SVG `<style>`
+            // moved there can only hide more.
+            styles.push((start, style_ends.find(bytes, tag.end)));
         }
         if RAW_TEXT.contains(&name.as_slice()) && counts.foreign == 0 {
             let end = find_end_tag(bytes, tag.end, &name);
@@ -574,32 +577,30 @@ pub(crate) fn limit_open_tags(html: &str) -> Cow<'_, str> {
     });
     let mut kept = String::new();
     if any_kept {
-        let mut moved = Vec::new();
-        let mut ranges = removed.iter().peekable();
-        for &(start, end) in &styles {
-            match end {
-                Some(end) => kept.push_str(&html[start..end]),
-                // Closed, so it does not take in the rest of the document.
-                None => {
-                    kept.push_str(&html[start..]);
-                    kept.push_str("\n</style>");
-                }
+        for (k, &(start, end_tag)) in styles.iter().enumerate() {
+            let end = end_tag.unwrap_or(html.len());
+            // A `<style>` inside an SVG one shares its end tag: each keeps
+            // only its own part, so that the copies stay linear in size.
+            let next = styles.get(k + 1).map_or(html.len(), |&(s, _)| s);
+            kept.push_str(&html[start..end.min(next)]);
+            if end_tag.is_none() || end > next {
+                // Closed, so it does not take in what follows.
+                kept.push_str("\n</style>");
             }
-            while ranges.next_if(|&&(_, e)| e <= start).is_some() {}
-            if !ranges.peek().is_some_and(|&&(s, _)| s <= start) {
-                moved.push((start, end.unwrap_or(html.len())));
-            }
+            removed.push((start, end));
         }
-        removed.extend(moved);
         removed.sort_unstable();
     }
     let mut out = String::with_capacity(html.len() + kept.len());
     let mut copied = doctype_end(html);
     out.push_str(&html[..copied]);
     out.push_str(&kept);
+    // Ranges overlap where a recorded `<style>` holds tags the pass removed.
     for (start, end) in removed {
-        out.push_str(&html[copied..start]);
-        copied = end;
+        if start > copied {
+            out.push_str(&html[copied..start]);
+        }
+        copied = copied.max(end);
     }
     out.push_str(&html[copied..]);
     Cow::Owned(out)
@@ -775,6 +776,12 @@ fn scan_tag(bytes: &[u8], name_start: usize) -> Option<Tag> {
 /// Index just past the end tag `</name …>` at or after `from`, matched
 /// without regard to case.
 fn find_end_tag(bytes: &[u8], from: usize, name: &[u8]) -> Option<usize> {
+    find_end_tag_from(bytes, from, name).1
+}
+
+/// [`find_end_tag`], with where the search can resume and find the same
+/// answer: the start of the end tag, or the end of the input.
+fn find_end_tag_from(bytes: &[u8], from: usize, name: &[u8]) -> (usize, Option<usize>) {
     let mut i = from;
     while let Some(offset) = find(&bytes[i..], b"</") {
         let at = i + offset + 2;
@@ -783,11 +790,35 @@ fn find_end_tag(bytes: &[u8], from: usize, name: &[u8]) -> Option<usize> {
         if candidate.is_some_and(|c| c.eq_ignore_ascii_case(name))
             && after.is_some_and(|c| c == b'>' || c == b'/' || c.is_ascii_whitespace())
         {
-            return Some(at + name.len() + memchr(b'>', &bytes[at + name.len()..])? + 1);
+            let end = memchr(b'>', &bytes[at + name.len()..]).map(|e| at + name.len() + e + 1);
+            return (if end.is_some() { at - 2 } else { bytes.len() }, end);
         }
         i = at;
     }
-    None
+    (bytes.len(), None)
+}
+
+/// The end of a `<style>` block inside `<svg>`/`<math>`, whose content the
+/// pass reads as tags: many `<style>` tags before one end tag share the
+/// answer, which is found once, so that the scan stays linear.
+#[derive(Default)]
+struct EndTagCache {
+    /// Where the last search started, up to where its answer holds, and
+    /// the answer.
+    last: Option<(usize, usize, Option<usize>)>,
+}
+
+impl EndTagCache {
+    fn find(&mut self, bytes: &[u8], from: usize) -> Option<usize> {
+        match self.last {
+            Some((start, valid_to, end)) if (start..=valid_to).contains(&from) => end,
+            _ => {
+                let (valid_to, end) = find_end_tag_from(bytes, from, b"style");
+                self.last = Some((from, valid_to, end));
+                end
+            }
+        }
+    }
 }
 
 /// Length of a comment's rest after `<!--`, through its end: `-->`, `--!>`,

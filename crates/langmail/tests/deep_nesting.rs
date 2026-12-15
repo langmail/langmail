@@ -449,3 +449,60 @@ fn style_blocks_after_an_svg_breakout_are_kept() {
         assert!(!out.body.contains("secret"), "{tail}: {:?}", out.body);
     }
 }
+
+#[test]
+fn a_style_block_after_an_svg_breakout_keeps_its_place_in_the_cascade() {
+    // The `<div>` breaks out of the `<svg>`, so the parser reads the first
+    // block as a style sheet; the later one, dropped with the nesting, wins.
+    let html = format!(
+        "<svg><div><style>.h {{ display: block }}</style></div></svg>\
+         <p class=\"h\">secret</p><p>before</p>\
+         {}<div class=\"x\"><style>.h {{ display: none }}</style></div>",
+        "<div class=\"a\">".repeat(2_500)
+    );
+    let out = run(html);
+    assert!(out.body.contains("before"), "body: {:?}", out.body);
+    assert!(!out.body.contains("secret"), "body: {:?}", out.body);
+}
+
+#[test]
+fn a_style_block_that_starts_the_dropped_part_is_kept() {
+    // The plain `<div>` is dropped alone, so the count still has the
+    // `<svg>` open when the `<style>` starts what goes.
+    let html = format!(
+        "<p class=\"h\">secret</p><p>before</p><svg>{}\
+         <div><style>.h {{ display: none }}</style></div>",
+        "<g class=\"a\">".repeat(2_499)
+    );
+    let out = run(html);
+    assert!(out.body.contains("before"), "body: {:?}", out.body);
+    assert!(!out.body.contains("secret"), "body: {:?}", out.body);
+}
+
+#[test]
+fn a_style_block_inside_an_svg_style_is_kept() {
+    // The `<div>` breaks out of the `<svg>` and its `<style>`, so the inner
+    // block is a style sheet of its own.
+    let html = format!(
+        "<p class=\"h\">secret</p><p>before</p><svg><style>{}\
+         <style>.h {{ display: none }}</style>",
+        "<div class=\"a\">".repeat(2_500)
+    );
+    let out = run(html);
+    assert!(out.body.contains("before"), "body: {:?}", out.body);
+    assert!(!out.body.contains("secret"), "body: {:?}", out.body);
+}
+
+#[test]
+fn many_style_tags_inside_an_svg_scan_in_linear_time() {
+    let html = format!(
+        "<p>before</p><svg>{}{}",
+        "<style>".repeat(100_000),
+        "<g class=\"a\">".repeat(2_500)
+    );
+    let started = std::time::Instant::now();
+    let out = run(html);
+    assert!(out.body.contains("before"), "body: {:?}", out.body);
+    let limit = if cfg!(debug_assertions) { 5_000 } else { 500 };
+    assert!(started.elapsed() < std::time::Duration::from_millis(limit));
+}
