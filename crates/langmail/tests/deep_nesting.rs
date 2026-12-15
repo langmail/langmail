@@ -506,3 +506,38 @@ fn many_unterminated_svg_style_blocks_parse_in_linear_time() {
     let limit = if cfg!(debug_assertions) { 5_000 } else { 500 };
     assert!(started.elapsed() < std::time::Duration::from_millis(limit));
 }
+
+#[test]
+fn moved_svg_style_blocks_keep_the_rules_their_markup_surrounds() {
+    // In `<svg>`, a `<style>`'s tags are markup and only its text holds
+    // rules; moved to the top, it keeps that text and no tags.
+    let deep_div = "<div class=\"a\">".repeat(2_500);
+    let deep_g = "<g class=\"a\">".repeat(2_500);
+    for html in [
+        // In place, before the nesting.
+        format!(
+            "<p class=\"h\">secret</p><p>before</p>\
+             <svg><style><g></g>.h {{ display: none }}</style></svg>\
+             {deep_div}<div class=\"x\"><style>.y {{ }}</style></div>"
+        ),
+        // Inside the dropped part.
+        format!(
+            "<p class=\"h\">secret</p><p>before</p><svg>{deep_g}\
+             <style><g></g>.h {{ display: none }}</style>"
+        ),
+        // Nested in another block.
+        format!(
+            "<p class=\"h\">secret</p><p>before</p><svg>{deep_g}\
+             <style><style>.h {{ display: none }}</style>"
+        ),
+        // In a CDATA section.
+        format!(
+            "<p class=\"h\">secret</p><p>before</p><svg>{deep_g}\
+             <style><![CDATA[.h {{ display: none }}]]></style>"
+        ),
+    ] {
+        let out = run(html);
+        assert!(out.body.contains("before"), "body: {:?}", out.body);
+        assert!(!out.body.contains("secret"), "body: {:?}", out.body);
+    }
+}

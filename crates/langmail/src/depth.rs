@@ -335,13 +335,19 @@ impl Style {
         if !self.foreign {
             return false;
         }
-        let content = &bytes[self.content..self.end.unwrap_or(bytes.len())];
-        // The last `<` of a terminated block starts its end tag.
-        content
-            .iter()
-            .filter(|&&b| b == b'<')
-            .nth(usize::from(self.end.is_some()))
-            .is_some()
+        memchr(b'<', &bytes[self.content..self.content_end(bytes)]).is_some()
+    }
+
+    /// Where its content ends: at its end tag, or at the end of the input.
+    fn content_end(&self, bytes: &[u8]) -> usize {
+        match self.end {
+            // The last `<` of a terminated block starts its end tag.
+            Some(end) => bytes[self.content..end]
+                .iter()
+                .rposition(|&b| b == b'<')
+                .map_or(end, |at| self.content + at),
+            None => bytes.len(),
+        }
     }
 }
 
@@ -656,12 +662,22 @@ pub(crate) fn limit_open_tags(html: &str) -> Cow<'_, str> {
         let mut copied_to = 0;
         for s in &styles {
             if s.start >= copied_to {
-                match s.end {
-                    Some(end) => kept.push_str(&html[s.start..end]),
-                    // Closed, so it does not take in the rest of the document.
-                    None => {
-                        kept.push_str(&html[s.start..]);
-                        kept.push_str("\n</style>");
+                if s.foreign {
+                    // Where it was, the parser read its tags as markup and
+                    // its text as the rules; at the top, it reads both as
+                    // rules, and a tag would break the selector after it.
+                    kept.push_str("<style>");
+                    push_text(&mut kept, html, s.content, s.content_end(bytes));
+                    kept.push_str("</style>");
+                } else {
+                    match s.end {
+                        Some(end) => kept.push_str(&html[s.start..end]),
+                        // Closed, so it does not take in the rest of the
+                        // document.
+                        None => {
+                            kept.push_str(&html[s.start..]);
+                            kept.push_str("\n</style>");
+                        }
                     }
                 }
                 copied_to = s.end.unwrap_or(html.len());
@@ -686,6 +702,36 @@ pub(crate) fn limit_open_tags(html: &str) -> Cow<'_, str> {
     }
     out.push_str(&html[copied..]);
     Cow::Owned(out)
+}
+
+/// Appends the text of `html[from..to]` read as markup in `<svg>`: without
+/// its tags and comments, with the content of its CDATA sections.
+fn push_text(out: &mut String, html: &str, from: usize, to: usize) {
+    let bytes = &html.as_bytes()[..to];
+    let mut i = from;
+    while let Some(offset) = memchr(b'<', &bytes[i..]) {
+        let at = i + offset;
+        out.push_str(&html[i..at]);
+        let rest = &bytes[at..];
+        i = if rest.starts_with(b"<![CDATA[") {
+            let text = at + 9;
+            match find(&bytes[text..], b"]]>") {
+                Some(end) => {
+                    out.push_str(&html[text..text + end]);
+                    text + end + 3
+                }
+                None => {
+                    out.push_str(&html[text..]);
+                    to
+                }
+            }
+        } else if rest.starts_with(b"<!--") {
+            comment_end(&bytes[at + 4..]).map_or(to, |end| at + 4 + end)
+        } else {
+            memchr(b'>', rest).map_or(to, |end| at + end + 1)
+        };
+    }
+    out.push_str(&html[i..to]);
 }
 
 /// Removes everything from `cut` to `len`, past what `removed` already holds.
