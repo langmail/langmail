@@ -143,17 +143,17 @@ same call with `-X DELETE`), or nothing picks the issue up.
 
 ## 4. Scale to the size
 
-| Size | Before building | Review subagents |
-|---|---|---|
-| S | Nothing. | 1 |
-| M | Write a short plan: files, steps, tests. A fresh subagent checks it against the brief before you code. The plan goes into the PR description. | 3 |
-| L | Not for this skill. Remove `ready-for-agent` (`gh api -X DELETE repos/<owner>/<repo>/issues/<N>/labels/ready-for-agent`), comment that it needs splitting (the comment call above), unassign (step 3) and stop; the next triage run splits it. | n/a |
+| Size | Before building |
+|---|---|
+| S | Nothing. |
+| M | Write a short plan: files, steps, tests. A fresh subagent checks it against the brief before you code. The plan goes into the PR description. |
+| L | Not for this skill. Remove `ready-for-agent` (`gh api -X DELETE repos/<owner>/<repo>/issues/<N>/labels/ready-for-agent`), comment that it needs splitting (the comment call above), unassign (step 3) and stop; the next triage run splits it. |
 
 ## 5. Build
 
-Follow `WORKFLOW.md` from Build through the PR review loop, with the review
-subagents from step 4. Branches and commits follow the `scion-like-git` skill.
-The PR description carries `Closes #<N>` and the brief's acceptance
+Follow `WORKFLOW.md` from Build through the PR review loop, with as many
+review subagents as `WORKFLOW.md` Review gives the size. Branches and
+commits follow the `scion-like-git` skill. The PR description carries `Closes #<N>` and the brief's acceptance
 criteria. Open it, and later edit it, as `WORKFLOW.md` Ship says.
 
 When the work is in another repository that this one's `AGENTS.md` says is
