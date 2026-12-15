@@ -30,7 +30,7 @@ To work on the **Python bindings**, also (mirrors what CI does — venv at the r
 
 ```bash
 python -m venv .venv && source .venv/bin/activate
-pip install maturin pytest mypy
+pip install 'maturin>=1.9.4' pytest mypy
 cd crates/langmail-python && maturin develop
 ```
 
