@@ -396,7 +396,8 @@ struct ForeignSheet {
 ///
 /// A start tag without attributes goes with its end tag, and its content
 /// stays. A start tag with attributes, of an unrendered element such as
-/// `<template>`, or of a [`STRUCTURAL`] or [`FORMATTING`] element goes with
+/// `<template>`, of a [`STRUCTURAL`] or [`FORMATTING`] element, or that
+/// ends SVG or MathML content ([`BREAKOUT`]) goes with
 /// everything inside it, text included, once it nests deeper than
 /// [`MAX_ATTRIBUTED_DEPTH`]: a `style`, `hidden`, `class` or colour
 /// attribute may hide that text, and dropping it can never show what was
@@ -611,7 +612,8 @@ pub(crate) fn limit_open_tags(html: &str) -> Cow<'_, str> {
             }
 
             let mut as_html = reads_as_html(stack.last(), &name);
-            if !as_html && is_breakout(&name, &tag) {
+            let broke_out = !as_html && is_breakout(&name, &tag);
+            if broke_out {
                 if let Err(at) = break_out(&mut stack, &mut counts, skip.as_ref()) {
                     cut_at(&mut cut, at);
                     break 'token;
@@ -696,7 +698,10 @@ pub(crate) fn limit_open_tags(html: &str) -> Cow<'_, str> {
             }
             let mut dropped = false;
             if skip.is_none() {
+                // Dropped alone, a breakout would leave the foreign elements
+                // open, and the parser would nest what follows in them.
                 if tag.has_attributes
+                    || broke_out
                     || STRUCTURAL.contains(&name.as_slice())
                     || FORMATTING.contains(&name.as_slice())
                     || UNRENDERED.iter().any(|u| u.as_bytes() == name)

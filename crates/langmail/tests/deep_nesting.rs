@@ -930,3 +930,22 @@ fn style_sheets_after_markup_the_tokenizer_reads_unusually_stay_sheets() {
         assert!(!out.body.contains("secret"), "{markup}: {:?}", out.body);
     }
 }
+
+#[test]
+fn breakouts_past_the_limit_parse_in_linear_time() {
+    // Each `<div>` ends the `<svg>` before it; dropped alone, it would leave
+    // every `<svg><style>` open and the parser would nest them.
+    let html = format!(
+        "{}{}",
+        "<div>".repeat(2_100),
+        "<svg><g><style>q<div>".repeat(8_000)
+    );
+    let started = std::time::Instant::now();
+    let _ = run(html);
+    let elapsed = started.elapsed();
+    let limit = if cfg!(debug_assertions) { 5_000 } else { 500 };
+    assert!(
+        elapsed < std::time::Duration::from_millis(limit),
+        "took {elapsed:?}"
+    );
+}
