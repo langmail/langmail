@@ -1,6 +1,11 @@
 # Changelog
 
 All notable changes to this project will be automatically documented in this file.
+## [0.16.3] - 2026-12-16
+
+### Bug Fixes
+
+- Follow the adoption agency for links and formatting elements around blocks (#161)([7640579](https://github.com/langmail/langmail/commit/7640579676ac6f6bd4aef70509d40ed73d945b58))
 ## [0.16.2] - 2026-12-15
 
 ### Bug Fixes

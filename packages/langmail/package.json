@@ -1,6 +1,6 @@
 {
 	"name": "langmail",
-	"version": "0.16.2",
+	"version": "0.16.3",
 	"description": "Turns raw email into clean Markdown for LLMs, in Rust with Node.js and Python bindings.",
 	"main": "index.js",
 	"types": "index.d.ts",
