@@ -349,7 +349,9 @@ struct Open {
 /// that no element that hides text can end before the text: when an end tag
 /// closes other elements than its own and the parser might rearrange or
 /// ignore it, or when an element dropped with its content is closed by
-/// another tag than its own end tag.
+/// another tag than its own end tag, or when the parser takes a misnested
+/// formatting element off its stack while keeping a dropped element above
+/// it open ([`adopt`]).
 ///
 /// Only the parse time depends on the count being right: [`flatten`] caps
 /// the parsed tree exactly.
@@ -831,7 +833,10 @@ fn close_implied(
 /// Takes the formatting element at `at`, below a special element, off the
 /// count as the parser's adoption agency algorithm takes it off its stack,
 /// leaving the elements above it open (issue #153). Where every element
-/// above it is special, that is all the parser does.
+/// above it is special, that is all the parser does, unless more than eight
+/// are: it then gives up and leaves a copy of the element open, so the
+/// count is one short per such element, which never grows past the limit,
+/// since the pass then drops the special elements.
 ///
 /// Otherwise the parser also removes the elements above it that are neither
 /// special nor formatting, and pops those above the last special one. The
@@ -839,7 +844,8 @@ fn close_implied(
 /// close one of them in the count that the parser ignores. Where it pops
 /// dropped elements with it, their end tags would stay in the output and
 /// close other elements than in the parser, so those elements are marked
-/// unsure ([`Counts::unsure`]) and such an end tag cuts the rest. Where a
+/// unsure ([`Counts::unsure`]) and such an end tag cuts the rest. So
+/// besides the case above, the count is never short. Where a
 /// dropped element or a [`Skip`] (`skipping`) is already open, this returns
 /// `Err` with where to cut right away.
 fn adopt(stack: &mut [Open], counts: &mut Counts, at: usize, skipping: bool) -> Result<(), usize> {
