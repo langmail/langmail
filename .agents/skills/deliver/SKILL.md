@@ -214,8 +214,8 @@ one, and link it there. Never estimate the numbers.
 Every follow-up or known limit the PR description names, and every valid
 finding you deferred, links an open issue that covers it or one you file as `WORKFLOW.md` Issues
 and the Factory section's **Issues** say. Optional nits, declined findings
-and what the Factory section's **Priorities** say is not for now need none;
-the PR names the last as "Not now (<where the Priorities are>)".
+and what `PRIO.md` says is not for now need none; the PR names the last as
+"Not now (`PRIO.md`)".
 
 ## 6. A gap in the brief
 

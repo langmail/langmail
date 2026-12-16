@@ -119,7 +119,7 @@ rejected issues are closed with GitHub's close reason.
   separate bug, a follow-up, a valid finding left for later) links an open
   issue that covers it, or is filed as one in the same run, the way the
   Factory section's **Issues** says. What a change merely leaves alone needs no issue, and
-  neither does what the Factory section's **Priorities** say is not for now.
+  neither does what `PRIO.md` says is not for now.
 - **Size scales the process.** S goes straight to an agent with one review
   subagent. M gets a plan checked by a fresh subagent and three review
   subagents. L is a parent issue: its open questions go to a human like any
@@ -310,7 +310,8 @@ apply says so in a few words.
 
 - **Issues:** the repository its issues are filed in, what else makes a
   good issue there, and where a defect in a dependency is recorded.
-- **Priorities:** what is for now, and so what needs no issue.
+- **Priorities:** what the repository adds to or changes in `PRIO.md`, such
+  as its stage or where its user feedback is kept.
 - **Scope:** what plans and builds leave out, and what compatibility the
   code keeps.
 - **Plan:** steps before planning.
