@@ -351,6 +351,18 @@ fn hidden_text_after_elements_the_adoption_agency_removes_stays_hidden() {
         assert!(out.body.contains("before"), "{html}: {:?}", out.body);
         assert!(!out.body.contains("secret"), "{html}: {:?}", out.body);
     }
+    // The same for a `<q>` the parser takes off its stack long before the
+    // nesting: the parser ignores the `</q>`, so the `</span>`s after it
+    // close the dropped `<span>`s.
+    let spans = format!("{}</q>{}", "<span>".repeat(2_000), "</span>".repeat(2_000));
+    for misnested in ["<b><q><div></b></div>", "<a><q><div><a></a></div>"] {
+        for hiding in ["<span hidden>", "<span style=\"display:none\">"] {
+            let html = format!("<p>before</p>{hiding}{misnested}{spans}secret</span>");
+            let out = run(html);
+            assert!(out.body.contains("before"), "{misnested}: {:?}", out.body);
+            assert!(!out.body.contains("secret"), "{misnested}: {:?}", out.body);
+        }
+    }
 }
 
 #[test]

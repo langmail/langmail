@@ -361,6 +361,7 @@ pub(crate) fn limit_open_tags(html: &str) -> Cow<'_, str> {
         foreign: 0,
         depth: 0,
         dropped: 0,
+        unsure: None,
     };
     let mut removed: Vec<(usize, usize)> = Vec::new();
     let mut skip: Option<Skip> = None;
@@ -454,9 +455,19 @@ pub(crate) fn limit_open_tags(html: &str) -> Cow<'_, str> {
                 }
                 continue;
             }
+            let unsure = counts.unsure_at(at);
             let popped: Vec<Open> = stack.drain(at..).collect();
             for o in &popped {
                 counts.close(o);
+            }
+            counts.trim(stack.len());
+            if unsure {
+                if let Some(o) = popped.iter().find(|o| o.dropped) {
+                    // The parser may have removed the element (`adopt`), so
+                    // the end tags of the dropped ones may still come.
+                    cut = Some(o.start);
+                    continue;
+                }
             }
             let (matched, above) = popped.split_first().expect("at < len");
             // The parser rearranges misnested formatting elements (the
@@ -678,6 +689,9 @@ struct Counts {
     depth: usize,
     /// How many open elements are [`Open::dropped`].
     dropped: usize,
+    /// The indices, from and to, of open elements that the parser may have
+    /// removed from its stack while the count keeps them ([`adopt`]).
+    unsure: Option<(usize, usize)>,
 }
 
 impl Counts {
@@ -693,6 +707,19 @@ impl Counts {
     /// The index of the innermost open element with one of `names`.
     fn nearest_of(&self, names: &[&[u8]]) -> Option<usize> {
         names.iter().filter_map(|n| self.nearest(n)).max()
+    }
+
+    fn unsure_at(&self, at: usize) -> bool {
+        self.unsure
+            .is_some_and(|(from, to)| (from..to).contains(&at))
+    }
+
+    /// Forgets the unsure elements at `len` and above, which were popped.
+    fn trim(&mut self, len: usize) {
+        self.unsure = self
+            .unsure
+            .map(|(from, to)| (from, to.min(len)))
+            .filter(|(from, to)| from < to);
     }
 
     fn push(&mut self, o: &Open, at: usize) {
@@ -785,14 +812,17 @@ fn close_implied(
         }
         _ => None,
     };
-    let mut implied = target.is_none_or(|at| pop_from(stack, counts, at));
+    let mut implied = match target {
+        Some(at) => pop_from(stack, counts, at)?,
+        None => true,
+    };
     if name == b"tr" {
         // The row's cell was closed with the row.
         return Ok((stack.len(), implied));
     }
     if CLOSES_P.contains(&name) {
         if let Some(at) = nearest_in_scope(counts, &[b"p"], P_SCOPE) {
-            implied &= pop_from(stack, counts, at);
+            implied &= pop_from(stack, counts, at)?;
         }
     }
     Ok((stack.len(), implied))
@@ -800,18 +830,29 @@ fn close_implied(
 
 /// Takes the formatting element at `at`, below a special element, off the
 /// count as the parser's adoption agency algorithm takes it off its stack,
-/// leaving the elements above it open (issue #153). The parser also removes
-/// the elements above it that are neither special nor formatting, and pops
-/// those above the last special one; the count keeps them, so it counts
-/// more, never less. Where a dropped element or a [`Skip`] (`skipping`) is
-/// open, an end
-/// tag could then match another element in the pass than in the parser,
-/// whose result lacks the dropped tags, so it returns `Err` with where to
-/// cut, unless every element above `at` is special, where the count matches
-/// the parser's.
+/// leaving the elements above it open (issue #153). Where every element
+/// above it is special, that is all the parser does.
+///
+/// Otherwise the parser also removes the elements above it that are neither
+/// special nor formatting, and pops those above the last special one. The
+/// count keeps them, so it counts more, never less, but an end tag may then
+/// close one of them in the count that the parser ignores. Where it pops
+/// dropped elements with it, their end tags would stay in the output and
+/// close other elements than in the parser, so those elements are marked
+/// unsure ([`Counts::unsure`]) and such an end tag cuts the rest. Where a
+/// dropped element or a [`Skip`] (`skipping`) is already open, this returns
+/// `Err` with where to cut right away.
 fn adopt(stack: &mut [Open], counts: &mut Counts, at: usize, skipping: bool) -> Result<(), usize> {
-    if stack.last().and_then(|o| o.plain) > Some(at) && (counts.dropped > 0 || skipping) {
-        return Err(stack[at].start);
+    if stack.last().and_then(|o| o.plain) > Some(at) {
+        if counts.dropped > 0 || skipping {
+            return Err(stack[at].start);
+        }
+        let (from, to) = (at + 1, stack.len());
+        counts.unsure = Some(
+            counts
+                .unsure
+                .map_or((from, to), |(f, t)| (f.min(from), t.max(to))),
+        );
     }
     let o = &mut stack[at];
     // Found as the innermost element of its name, so it is the last one of
@@ -847,14 +888,21 @@ fn nearest_in_scope(counts: &Counts, names: &[&[u8]], bounds: &[&[u8]]) -> Optio
 }
 
 /// Pops the element at `at` and everything above it. Returns whether every
-/// popped element is one of [`IMPLIED_END`].
-fn pop_from(stack: &mut Vec<Open>, counts: &mut Counts, at: usize) -> bool {
+/// popped element is one of [`IMPLIED_END`], or where to cut when the
+/// element is unsure and a dropped one goes with it, as for an end tag.
+fn pop_from(stack: &mut Vec<Open>, counts: &mut Counts, at: usize) -> Result<bool, usize> {
+    let unsure = counts.unsure_at(at);
     let mut implied = true;
+    let mut cut = None;
     for o in stack.drain(at..) {
         implied &= o.gone || IMPLIED_END.contains(&o.name.as_slice());
+        if unsure && o.dropped {
+            cut = cut.or(Some(o.start));
+        }
         counts.close(&o);
     }
-    implied
+    counts.trim(stack.len());
+    cut.map_or(Ok(implied), Err)
 }
 
 struct Tag {
