@@ -325,7 +325,7 @@ Typical throughput on a modern machine: **10,000+ emails/second** for plain text
 
 ## Stability
 
-langmail follows [semantic versioning](https://semver.org/) as if it were already 1.0: a breaking change is always a major release, before 1.0 and after it. [RELEASING.md](https://github.com/langmail/langmail/blob/main/RELEASING.md) says how each kind of change maps to a version.
+langmail follows [semantic versioning](https://semver.org/) from 1.0 on: a breaking change is always a major release. [RELEASING.md](https://github.com/langmail/langmail/blob/main/RELEASING.md) says how each kind of change maps to a version.
 
 - **Covered:** the API in Rust, TypeScript and Python: the functions, their options, and the fields of `ProcessedEmail` and what they mean. A change that breaks any of it is a major release.
 - **Not covered:** the text `to_llm_context` produces and what the cleaner strips from a body. Both may change in a minor or patch release, and the [CHANGELOG](https://github.com/langmail/langmail/blob/main/CHANGELOG.md) lists each such change.
