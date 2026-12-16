@@ -244,6 +244,128 @@ fn elements_the_parser_does_not_close_implicitly_are_counted() {
 }
 
 #[test]
+fn formatting_elements_around_block_elements_parse_in_linear_time() {
+    // The parser's adoption agency algorithm takes the open `<a>` or
+    // `<nobr>` off its stack when the next one starts, or a formatting
+    // element when its end tag comes, and leaves the `<div>` above it open,
+    // so each repetition nests one level deeper. At 1.5 MB in a release
+    // build, `<a><div>` took 210 s before issue #153; the rows #141 fixed
+    // stay fast. A debug build runs a fifth of the size.
+    let size = if cfg!(debug_assertions) {
+        300_000
+    } else {
+        1_500_000
+    };
+    let limit = if cfg!(debug_assertions) {
+        10_000
+    } else {
+        1_500
+    };
+    for construct in [
+        "<a><div>",
+        "<nobr><div>",
+        "<a><div>x</a>",
+        "<li><section>",
+        "<option><div>",
+        "<td><div>",
+    ] {
+        let html = format!(
+            "<p>before</p>{}<p>after</p>",
+            construct.repeat(size / construct.len())
+        );
+        let started = std::time::Instant::now();
+        let out = run(html);
+        let elapsed = started.elapsed();
+        assert!(
+            elapsed < std::time::Duration::from_millis(limit),
+            "{construct}: took {elapsed:?}"
+        );
+        for text in ["before", "after"] {
+            assert!(out.body.contains(text), "{construct}: {:?}", out.body);
+        }
+    }
+    // The same through the end tag of other formatting elements, and with
+    // elements the parser removes, where the pre-pass drops the rest past
+    // its limit.
+    for construct in [
+        "<b><div>x</b>",
+        "<nobr><div>x</nobr>",
+        "<a><b><div>",
+        "<a><span><div>",
+        "<a><div><span>",
+    ] {
+        let out = run(format!(
+            "<p>before</p>{}",
+            construct.repeat(300_000 / construct.len())
+        ));
+        assert!(out.body.contains("before"), "{construct}: {:?}", out.body);
+    }
+}
+
+#[test]
+fn hidden_text_deep_inside_formatting_elements_around_block_elements() {
+    for construct in ["<a><div>", "<nobr><div>"] {
+        for hidden in [
+            "<div hidden>secret</div>",
+            "<div style=\"display:none\">secret</div>",
+            "<div class=\"h\">secret</div>",
+        ] {
+            let html = format!(
+                "<style>.h {{ display: none }}</style><p>before</p>{}\
+                 <p>shown first</p>{hidden}<p>shown last</p>{}",
+                construct.repeat(3_000),
+                construct.repeat(3_000)
+            );
+            let out = run(html);
+            for text in ["before", "shown first", "shown last"] {
+                assert!(
+                    out.body.contains(text),
+                    "{construct}{hidden}: {:?}",
+                    out.body
+                );
+            }
+            assert!(
+                !out.body.contains("secret"),
+                "{construct}{hidden}: {:?}",
+                out.body
+            );
+        }
+    }
+}
+
+#[test]
+fn hidden_text_after_elements_the_adoption_agency_removes_stays_hidden() {
+    // The parser takes the `<span class="x">` off its stack, so the
+    // `</span>` stops at the `<div>` the pre-pass drops; without it, the
+    // `</span>` would close the hiding `<span>` (issue #153).
+    let deep = format!(
+        "<style>.h {{ display: none }}</style><p>before</p>{}",
+        "<div class=\"a\">".repeat(2_000)
+    );
+    for html in [
+        "<span class=\"h\"><a><div><span class=\"x\"><a></span>secret</div></span>",
+        "<span class=\"h\"><span><a><span class=\"x\"><div class=\"y\"><a></div></span>secret</span></span>",
+        "<span class=\"h\"><b><div><span class=\"x\"></b></span>secret</div></span>",
+    ] {
+        let out = run(format!("{deep}{html}"));
+        assert!(out.body.contains("before"), "{html}: {:?}", out.body);
+        assert!(!out.body.contains("secret"), "{html}: {:?}", out.body);
+    }
+    // The same for a `<q>` the parser takes off its stack long before the
+    // nesting: the parser ignores the `</q>`, so the `</span>`s after it
+    // close the dropped `<span>`s.
+    let spans = format!("{}</q>{}", "<span>".repeat(2_000), "</span>".repeat(2_000));
+    for misnested in ["<b><q><div></b></div>", "<a><q><div><a></a></div>"] {
+        for hiding in ["<span hidden>", "<span style=\"display:none\">"] {
+            let html = format!("<p>before</p>{hiding}{misnested}{spans}secret</span>");
+            let out = run(html);
+            assert!(out.body.contains("before"), "{misnested}: {:?}", out.body);
+            assert!(!out.body.contains("secret"), "{misnested}: {:?}", out.body);
+        }
+    }
+}
+
+#[test]
 fn end_tags_the_parser_ignores_do_not_count_as_closing() {
     // Each `</div>` is ignored inside the `<object>`, so this nests 10,000
     // levels deep and returns quickly.
