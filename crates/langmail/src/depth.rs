@@ -315,12 +315,20 @@ struct Open {
     /// tag stops looking for one to close: [`SPECIAL`] and [`STRUCTURAL`]
     /// ones other than [`LIST_ITEM_PASSES`].
     list_item_stop: Option<usize>,
+    /// The index of the nearest element at or below this one that is
+    /// neither [`SPECIAL`] nor [`STRUCTURAL`], as it was when this one was
+    /// pushed.
+    plain: Option<usize>,
     /// Where its start tag begins.
     start: usize,
     /// Dropped alone: its start tag goes, its content stays.
     dropped: bool,
     /// Whether the parser sees it: neither dropped nor inside a [`Skip`].
     seen: bool,
+    /// Taken off the parser's stack by the adoption agency algorithm
+    /// ([`adopt`]) while the elements above it stay open. It keeps its slot,
+    /// so that no index above it shifts, but no longer counts as open.
+    gone: bool,
 }
 
 /// Removes the start tags that nest deeper than [`MAX_PARSE_DEPTH`] by a
@@ -352,6 +360,7 @@ pub(crate) fn limit_open_tags(html: &str) -> Cow<'_, str> {
         open: HashMap::new(),
         foreign: 0,
         depth: 0,
+        dropped: 0,
     };
     let mut removed: Vec<(usize, usize)> = Vec::new();
     let mut skip: Option<Skip> = None;
@@ -432,6 +441,19 @@ pub(crate) fn limit_open_tags(html: &str) -> Cow<'_, str> {
             let Some(at) = end_tag_target(&stack, &counts, &name) else {
                 continue;
             };
+            if FORMATTING.contains(&name.as_slice())
+                && stack.last().and_then(|o| o.special) > Some(at)
+            {
+                // The parser takes the element off its stack and leaves the
+                // special element above it open (the adoption agency
+                // algorithm).
+                if let Some(s) = &skip {
+                    cut = Some(s.start);
+                } else if let Err(start) = adopt(&mut stack, &mut counts, at, false) {
+                    cut = Some(start);
+                }
+                continue;
+            }
             let popped: Vec<Open> = stack.drain(at..).collect();
             for o in &popped {
                 counts.close(o);
@@ -442,14 +464,14 @@ pub(crate) fn limit_open_tags(html: &str) -> Cow<'_, str> {
             let rearranged = FORMATTING.contains(&name.as_slice())
                 && above
                     .iter()
-                    .any(|o| !IMPLIED_END.contains(&o.name.as_slice()));
+                    .any(|o| !o.gone && !IMPLIED_END.contains(&o.name.as_slice()));
             if let Some(s) = &skip {
                 // A formatting element left open inside would be reopened
                 // around the text after it.
                 if rearranged
                     || above
                         .iter()
-                        .any(|o| FORMATTING.contains(&o.name.as_slice()))
+                        .any(|o| !o.gone && FORMATTING.contains(&o.name.as_slice()))
                 {
                     cut = Some(s.start);
                     continue;
@@ -513,8 +535,15 @@ pub(crate) fn limit_open_tags(html: &str) -> Cow<'_, str> {
             // The parser ignores them outside a table.
             continue;
         }
-        let implied = close_implied(&mut stack, &mut counts, &name);
-        if let Some(s) = skip.as_ref().filter(|s| s.index >= stack.len()) {
+        let (changed, implied) = match close_implied(&mut stack, &mut counts, &name, skip.is_some())
+        {
+            Ok(closed) => closed,
+            Err(start) => {
+                cut = Some(start);
+                continue;
+            }
+        };
+        if let Some(s) = skip.as_ref().filter(|s| s.index >= changed) {
             // Closed by this start tag, as a `<p>` by a `<div>`.
             if !implied {
                 cut = Some(s.start);
@@ -553,6 +582,7 @@ pub(crate) fn limit_open_tags(html: &str) -> Cow<'_, str> {
             }
         };
         let o = Open {
+            plain: inherit(!special, |b| b.plain),
             structural: inherit(structural, |b| b.structural),
             special: inherit(special, |b| b.special),
             list_item_stop: inherit(
@@ -563,6 +593,7 @@ pub(crate) fn limit_open_tags(html: &str) -> Cow<'_, str> {
             start,
             dropped,
             seen: !dropped && skip.is_none(),
+            gone: false,
         };
         counts.push(&o, at);
         stack.push(o);
@@ -645,6 +676,8 @@ struct Counts {
     foreign: usize,
     /// How many open elements the parser sees ([`Open::seen`]).
     depth: usize,
+    /// How many open elements are [`Open::dropped`].
+    dropped: usize,
 }
 
 impl Counts {
@@ -668,9 +701,14 @@ impl Counts {
             self.foreign += 1;
         }
         self.depth += usize::from(o.seen);
+        self.dropped += usize::from(o.dropped);
     }
 
     fn close(&mut self, o: &Open) {
+        if o.gone {
+            // Its index left the list when it went.
+            return;
+        }
         // A drain closes the innermost elements, so each name's closed
         // indices are the last ones of its list.
         if let Some(at) = self.open.get_mut(&o.name) {
@@ -680,6 +718,7 @@ impl Counts {
             self.foreign = self.foreign.saturating_sub(1);
         }
         self.depth -= usize::from(o.seen);
+        self.dropped -= usize::from(o.dropped);
     }
 }
 
@@ -702,10 +741,16 @@ const LIST_ITEM_PASSES: &[&[u8]] = &[b"address", b"div", b"p", b"li", b"dd", b"d
 /// Pops the elements that the start tag `name` implicitly closes, as the
 /// parser does for an unclosed `<p>`, `<li>` or `<td>`: up to the nearest of
 /// them, unless an element that bounds its scope comes first. Returns
-/// whether every popped element is one of [`IMPLIED_END`]. Takes constant
-/// time at any depth, besides the elements it pops, so the pass stays
-/// linear (issue #141).
-fn close_implied(stack: &mut Vec<Open>, counts: &mut Counts, name: &[u8]) -> bool {
+/// the lowest index it changed and whether every popped element is one of
+/// [`IMPLIED_END`], or where to cut as [`adopt`] says. Takes constant time
+/// at any depth, besides the elements it pops, so the pass stays linear
+/// (issue #141).
+fn close_implied(
+    stack: &mut Vec<Open>,
+    counts: &mut Counts,
+    name: &[u8],
+    skipping: bool,
+) -> Result<(usize, bool), usize> {
     let target = match name {
         b"li" | b"dd" | b"dt" => {
             // Up to the nearest special element but `<address>`, `<div>`
@@ -728,22 +773,56 @@ fn close_implied(stack: &mut Vec<Open>, counts: &mut Counts, name: &[u8]) -> boo
             .map(|_| stack.len() - 1),
         b"td" | b"th" => nearest_in_scope(counts, &[b"td", b"th"], &[b"table"]),
         b"tr" => nearest_in_scope(counts, &[b"tr"], &[b"table"]),
-        // A new link or `<nobr>` closes the open one.
-        b"a" => nearest_in_scope(counts, &[b"a"], &[b"table", b"td", b"th"]),
-        b"nobr" => nearest_in_scope(counts, &[b"nobr"], &[b"table", b"td", b"th"]),
+        // A new link or `<nobr>` closes the open one, with what is above it
+        // unless a special element is (issue #153).
+        b"a" | b"nobr" => {
+            let at = nearest_in_scope(counts, &[name], &[b"table", b"td", b"th"]);
+            if let Some(at) = at.filter(|&at| stack.last().and_then(|o| o.special) > Some(at)) {
+                adopt(stack, counts, at, skipping)?;
+                return Ok((at, false));
+            }
+            at
+        }
         _ => None,
     };
     let mut implied = target.is_none_or(|at| pop_from(stack, counts, at));
     if name == b"tr" {
         // The row's cell was closed with the row.
-        return implied;
+        return Ok((stack.len(), implied));
     }
     if CLOSES_P.contains(&name) {
         if let Some(at) = nearest_in_scope(counts, &[b"p"], P_SCOPE) {
             implied &= pop_from(stack, counts, at);
         }
     }
-    implied
+    Ok((stack.len(), implied))
+}
+
+/// Takes the formatting element at `at`, below a special element, off the
+/// count as the parser's adoption agency algorithm takes it off its stack,
+/// leaving the elements above it open (issue #153). The parser also removes
+/// the elements above it that are neither special nor formatting, and pops
+/// those above the last special one; the count keeps them, so it counts
+/// more, never less. Where a dropped element or a [`Skip`] (`skipping`) is
+/// open, an end
+/// tag could then match another element in the pass than in the parser,
+/// whose result lacks the dropped tags, so it returns `Err` with where to
+/// cut, unless every element above `at` is special, where the count matches
+/// the parser's.
+fn adopt(stack: &mut [Open], counts: &mut Counts, at: usize, skipping: bool) -> Result<(), usize> {
+    if stack.last().and_then(|o| o.plain) > Some(at) && (counts.dropped > 0 || skipping) {
+        return Err(stack[at].start);
+    }
+    let o = &mut stack[at];
+    // Found as the innermost element of its name, so it is the last one of
+    // its list.
+    if let Some(open) = counts.open.get_mut(&o.name) {
+        open.pop();
+    }
+    counts.depth -= usize::from(o.seen);
+    o.seen = false;
+    o.gone = true;
+    Ok(())
 }
 
 /// Elements that end the scope in which a start tag closes an open `<p>`.
@@ -772,7 +851,7 @@ fn nearest_in_scope(counts: &Counts, names: &[&[u8]], bounds: &[&[u8]]) -> Optio
 fn pop_from(stack: &mut Vec<Open>, counts: &mut Counts, at: usize) -> bool {
     let mut implied = true;
     for o in stack.drain(at..) {
-        implied &= IMPLIED_END.contains(&o.name.as_slice());
+        implied &= o.gone || IMPLIED_END.contains(&o.name.as_slice());
         counts.close(&o);
     }
     implied
@@ -994,6 +1073,37 @@ mod tests {
     }
 
     #[test]
+    fn formatting_elements_the_adoption_agency_leaves_blocks_open_in_count() {
+        // The parser keeps each `<div>` open, so this nests 3,000 levels
+        // deep (issue #153).
+        for html in ["<a><div>", "<nobr><div>", "<b><div>x</b>"] {
+            let html = html.repeat(3_000);
+            assert!(matches!(limit_open_tags(&html), Cow::Owned(_)), "{html}");
+        }
+        // Each `<a>` closes the last, with the `<div>`s closed inside it.
+        let html = "<a><div></div>x".repeat(3_000);
+        assert!(matches!(limit_open_tags(&html), Cow::Borrowed(_)));
+    }
+
+    #[test]
+    fn misnested_formatting_elements_never_panic() {
+        let deep = "<div class=\"a\">".repeat(MAX_ATTRIBUTED_DEPTH);
+        for html in [
+            "<a><div><a></a></a></div>",
+            "<nobr><div><nobr><a><div></nobr><a>",
+            "<a><b><div></b><a></a>",
+            "<a class=\"x\"><div><a><span></a>",
+            "<b><div></b",
+            "<a><table><a><td><a><div></a>",
+        ] {
+            for prefix in ["", &deep[..deep.len() - 200], &deep] {
+                let _ = limit_open_tags(&format!("{prefix}{}", html.repeat(3)));
+                let _ = limit_open_tags(&format!("{prefix}{}", "<div>".repeat(2_100) + html));
+            }
+        }
+    }
+
+    #[test]
     fn an_option_closes_only_the_current_option() {
         // The parser never closes the first `<option>` early, so this nests
         // no deeper than one repetition.
@@ -1073,10 +1183,25 @@ mod tests {
 
     #[test]
     fn a_misnested_end_tag_past_a_dropped_tag_cuts_the_rest() {
-        // The adoption agency keeps the `<div>` open past `</font>`.
+        // The adoption agency keeps the `<div>` open past `</font>` and
+        // takes the `<span>` off the stack, which the count does not
+        // follow (issue #153).
+        let prefix = "<div>".repeat(MAX_PARSE_DEPTH);
+        let html = format!("{prefix}<font><div><span></font></span></div>after");
+        assert_eq!(limit_open_tags(&html), prefix);
+    }
+
+    #[test]
+    fn a_misnested_end_tag_below_only_special_elements_is_followed() {
+        // The adoption agency takes the `<font>` off the stack and keeps
+        // the `<div>` open past `</font>`, as the count does, so the
+        // dropped `<div>` goes with its end tag (issue #153).
         let prefix = "<div>".repeat(MAX_PARSE_DEPTH);
         let html = format!("{prefix}<font><div></font></div>after");
-        assert_eq!(limit_open_tags(&html), format!("{prefix}<font>"));
+        assert_eq!(
+            limit_open_tags(&html),
+            format!("{prefix}<font></font>after")
+        );
     }
 
     #[test]
