@@ -91,17 +91,16 @@ whoever has it: leave it alone. So does a parent with open sub-issues
    when the implementer stopped on a question. They hold the questions,
    decisions and briefs so far. If the issue waits for a human (`needs-info`,
    `needs-decision` or `ready-for-human`) and nothing since the latest agent
-   comment is a reply (see Comments), check the wait the Factory section's
-   **Priorities** set, if they set one: past it and none of its exceptions,
+   comment is a reply (see Comments), check the wait `PRIO.md` sets
+   (Waiting), with what the Factory section's **Priorities** add: past it and none of its exceptions,
    comment that, close it as not planned and go to the next issue. Otherwise run step 2
    only, and if the issue stays open, change nothing else and go to the next
    issue.
 2. **Rejected, done or not for now?** If a human reply says not to do it,
    comment with the reason and close it with `state_reason=not_planned`. If
    `main` already does what the issue asks and nothing is left to check,
-   comment where, and close it with `state_reason=completed`. If the Factory
-   section's **Priorities** say it is not for now, comment which of their
-   rules it fails and what would make it for now, and close it as not
+   comment where, and close it with `state_reason=completed`. If `PRIO.md` says
+   it is not for now, comment which of its rules it fails and what would make it for now, and close it as not
    planned. Reopening undoes that, so decide it yourself. Stop after
    closing.
 3. **Duplicate?** Search open and closed issues with several keyword variants.
@@ -277,7 +276,7 @@ with the marker:
 
 **Pointers:** <files, functions, or a similar earlier change>
 
-**Out of scope:** <what not to touch, and work for later with the issue that covers it or "Not now (<where the Priorities are>)", or "nothing">
+**Out of scope:** <what not to touch, and work for later with the issue that covers it or "Not now (`PRIO.md`)", or "nothing">
 
 **Decisions taken:**
 - <question>: <choice>, because <why>. Other options: <…>. Reverting it: <…>.
@@ -305,8 +304,8 @@ taken, and remove the link if an earlier run added it, leaving other
 blocked-by links alone.
 
 Work someone wants done later that the issue or the brief names (a separate
-bug, a follow-up) and that the Factory section's **Priorities** say is for
-now gets a home in the same run, the way its **Issues** says: link an open
+bug, a follow-up) and that `PRIO.md` says is for now gets a home in the same
+run, the way the Factory section's **Issues** says: link an open
 issue that covers it, after reading
 it to check that it does, comment on the issue it belongs to, or file one. A closed issue is a home only if it did what the item needs. A line that only marks what this change leaves alone ("don't touch the
 web UI") is not work and needs no issue. For
@@ -349,8 +348,8 @@ line.
 | "The issue leaves the approach to whoever picks it up, so it's ready" | Decide it if it is easy to undo; ask if not. Never leave it to the implementer. |
 | "It's additive and keeps today's shape, so it's the safe choice" | Safe to revert is why you may decide, not what to decide. Replacing a tool costs the same as adding a field to it. Pick what serves the outcome. |
 | "The issue says what solved looks like, so that's the spec" | If it names a tool or field, it is a solution. Keep the outcome behind it (step 7), unless a human chose that shape in a reply. |
-| "That's a separate bug, out of scope" | If the Priorities say it is for now, it needs an issue. Link one that covers it, or file it now. |
-| "It's real, so it needs an issue" | The Priorities decide what is for now, and a real problem nobody met waits unless they say otherwise. |
+| "That's a separate bug, out of scope" | If `PRIO.md` says it is for now, it needs an issue. Link one that covers it, or file it now. |
+| "It's real, so it needs an issue" | `PRIO.md` decides what is for now, and a real problem nobody met waits unless it says otherwise. |
 | "There's only one sensible shape here, no design pass needed" | That is what anchoring feels like. If the trigger in step 8 applies, run it. |
 | "It's a small change, a design pass is overkill" | The trigger is what the change touches, not its size. |
 | "The PR can say the check wasn't run" | Then the change ships unchecked. Deliver runs the eval, so give the criterion its request and right answer. |
