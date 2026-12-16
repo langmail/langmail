@@ -363,6 +363,7 @@ pub(crate) fn limit_open_tags(html: &str) -> Cow<'_, str> {
         foreign: 0,
         depth: 0,
         dropped: 0,
+        first_dropped: None,
         unsure: None,
     };
     let mut removed: Vec<(usize, usize)> = Vec::new();
@@ -452,7 +453,7 @@ pub(crate) fn limit_open_tags(html: &str) -> Cow<'_, str> {
                 // algorithm).
                 if let Some(s) = &skip {
                     cut = Some(s.start);
-                } else if let Err(start) = adopt(&mut stack, &mut counts, at, false) {
+                } else if let Err(start) = adopt(&mut stack, &mut counts, at, None) {
                     cut = Some(start);
                 }
                 continue;
@@ -548,8 +549,12 @@ pub(crate) fn limit_open_tags(html: &str) -> Cow<'_, str> {
             // The parser ignores them outside a table.
             continue;
         }
-        let (changed, implied) = match close_implied(&mut stack, &mut counts, &name, skip.is_some())
-        {
+        let (changed, implied) = match close_implied(
+            &mut stack,
+            &mut counts,
+            &name,
+            skip.as_ref().map(|s| s.start),
+        ) {
             Ok(closed) => closed,
             Err(start) => {
                 cut = Some(start);
@@ -691,6 +696,8 @@ struct Counts {
     depth: usize,
     /// How many open elements are [`Open::dropped`].
     dropped: usize,
+    /// Where the start tag of the outermost of them begins.
+    first_dropped: Option<usize>,
     /// The indices, from and to, of open elements that the parser may have
     /// removed from its stack while the count keeps them ([`adopt`]).
     unsure: Option<(usize, usize)>,
@@ -730,6 +737,9 @@ impl Counts {
             self.foreign += 1;
         }
         self.depth += usize::from(o.seen);
+        if o.dropped && self.dropped == 0 {
+            self.first_dropped = Some(o.start);
+        }
         self.dropped += usize::from(o.dropped);
     }
 
@@ -748,6 +758,9 @@ impl Counts {
         }
         self.depth -= usize::from(o.seen);
         self.dropped -= usize::from(o.dropped);
+        if self.dropped == 0 {
+            self.first_dropped = None;
+        }
     }
 }
 
@@ -778,7 +791,7 @@ fn close_implied(
     stack: &mut Vec<Open>,
     counts: &mut Counts,
     name: &[u8],
-    skipping: bool,
+    skipping: Option<usize>,
 ) -> Result<(usize, bool), usize> {
     let target = match name {
         b"li" | b"dd" | b"dt" => {
@@ -846,12 +859,23 @@ fn close_implied(
 /// close other elements than in the parser, so those elements are marked
 /// unsure ([`Counts::unsure`]) and such an end tag cuts the rest. So
 /// besides the case above, the count is never short. Where a
-/// dropped element or a [`Skip`] (`skipping`) is already open, this returns
-/// `Err` with where to cut right away.
-fn adopt(stack: &mut [Open], counts: &mut Counts, at: usize, skipping: bool) -> Result<(), usize> {
+/// dropped element or a [`Skip`] (`skipping`, where it starts) is already
+/// open, this returns `Err` with where to cut right away: the first of their
+/// start tags, since what comes before it parses as it did.
+fn adopt(
+    stack: &mut [Open],
+    counts: &mut Counts,
+    at: usize,
+    skipping: Option<usize>,
+) -> Result<(), usize> {
     if stack.last().and_then(|o| o.plain) > Some(at) {
-        if counts.dropped > 0 || skipping {
-            return Err(stack[at].start);
+        // What comes before the first dropped tag parses as it did.
+        let first = match (counts.first_dropped, skipping) {
+            (Some(a), Some(b)) => Some(a.min(b)),
+            (a, b) => a.or(b),
+        };
+        if let Some(first) = first {
+            return Err(first);
         }
         let (from, to) = (at + 1, stack.len());
         counts.unsure = Some(
@@ -1242,7 +1266,23 @@ mod tests {
         // follow (issue #153).
         let prefix = "<div>".repeat(MAX_PARSE_DEPTH);
         let html = format!("{prefix}<font><div><span></font></span></div>after");
-        assert_eq!(limit_open_tags(&html), prefix);
+        assert_eq!(limit_open_tags(&html), format!("{prefix}<font>"));
+    }
+
+    #[test]
+    fn a_misnested_formatting_element_far_above_the_nesting_keeps_what_comes_first() {
+        // The cut starts at the first dropped `<div>`, not at the formatting
+        // element, so the text between them stays. The formatting element
+        // and the `<span>` count as two levels.
+        let deep = "<div>".repeat(MAX_PARSE_DEPTH);
+        let kept = "<div>".repeat(MAX_PARSE_DEPTH - 2);
+        for (start, end) in [
+            ("<font face=\"Arial\"><span>Hello.", "<div>x</font>"),
+            ("<a href=\"#\"><span>Hello.", "<div><a>x"),
+        ] {
+            let html = format!("{start}{deep}{end}");
+            assert_eq!(limit_open_tags(&html), format!("{start}{kept}"));
+        }
     }
 
     #[test]
