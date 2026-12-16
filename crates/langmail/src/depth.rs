@@ -611,7 +611,7 @@ pub(crate) fn limit_open_tags(html: &str) -> Cow<'_, str> {
             }
 
             let mut as_html = reads_as_html(stack.last(), &name);
-            if !as_html && is_breakout(&name, &bytes[tag.name_end..tag.end]) {
+            if !as_html && is_breakout(&name, &tag) {
                 if let Err(at) = break_out(&mut stack, &mut counts, skip.as_ref()) {
                     cut_at(&mut cut, at);
                     break 'token;
@@ -630,7 +630,11 @@ pub(crate) fn limit_open_tags(html: &str) -> Cow<'_, str> {
                     break 'token;
                 }
                 if RAW_TEXT.contains(&name.as_slice()) {
-                    let end = find_end_tag(bytes, tag.end, &name);
+                    let end = if name == b"script" {
+                        find_script_end(bytes, tag.end)
+                    } else {
+                        find_end_tag(bytes, tag.end, &name)
+                    };
                     if name == b"style" {
                         styles.push(StyleBlock {
                             start,
@@ -963,64 +967,10 @@ const BREAKOUT: &[&[u8]] = &[
     b"var",
 ];
 
-/// Whether the start tag `name`, with `attributes` the rest of the tag,
-/// ends foreign content: a `<font>` only with a `color`, `face` or `size`.
-fn is_breakout(name: &[u8], attributes: &[u8]) -> bool {
-    BREAKOUT.contains(&name)
-        || (name == b"font" && has_attribute(attributes, &[b"color", b"face", b"size"]))
-}
-
-/// Whether a tag's attributes, from after its name to its `>`, include one
-/// of `names`.
-fn has_attribute(tag: &[u8], names: &[&[u8]]) -> bool {
-    let mut j = 0;
-    loop {
-        while tag
-            .get(j)
-            .is_some_and(|&c| c.is_ascii_whitespace() || c == b'/')
-        {
-            j += 1;
-        }
-        if j >= tag.len() || tag[j] == b'>' {
-            return false;
-        }
-        let start = j;
-        // A leading `=` belongs to the name.
-        j += 1;
-        while tag
-            .get(j)
-            .is_some_and(|&c| !c.is_ascii_whitespace() && !matches!(c, b'/' | b'>' | b'='))
-        {
-            j += 1;
-        }
-        if names.iter().any(|n| tag[start..j].eq_ignore_ascii_case(n)) {
-            return true;
-        }
-        while tag.get(j).is_some_and(u8::is_ascii_whitespace) {
-            j += 1;
-        }
-        if tag.get(j) != Some(&b'=') {
-            continue;
-        }
-        j += 1;
-        while tag.get(j).is_some_and(u8::is_ascii_whitespace) {
-            j += 1;
-        }
-        match tag.get(j) {
-            Some(&q @ (b'"' | b'\'')) => match memchr(q, &tag[j + 1..]) {
-                Some(end) => j += end + 2,
-                None => return false,
-            },
-            _ => {
-                while tag
-                    .get(j)
-                    .is_some_and(|&c| !c.is_ascii_whitespace() && c != b'>')
-                {
-                    j += 1;
-                }
-            }
-        }
-    }
+/// Whether the start tag `name` ends foreign content: a `<font>` only
+/// with a `color`, `face` or `size` attribute.
+fn is_breakout(name: &[u8], tag: &Tag) -> bool {
+    BREAKOUT.contains(&name) || (name == b"font" && tag.font_breakout)
 }
 
 /// Pops the foreign elements above the nearest HTML element or integration
@@ -1295,39 +1245,75 @@ struct Tag {
     end: usize,
     has_attributes: bool,
     self_closing: bool,
+    /// Has a `color`, `face` or `size` attribute, which makes a `<font>` end
+    /// foreign content.
+    font_breakout: bool,
 }
 
-/// Reads a tag whose name starts at `name_start`, up to its `>`, skipping
-/// quoted attribute values. `None` when the input ends inside the tag.
+/// Reads a tag whose name starts at `name_start`, up to its `>`, in the
+/// tokenizer's states for attributes, so that a quote opens a value only
+/// where the tokenizer's does (`<x ="><div>">` is one attribute name and a
+/// `<div>`). `None` when the input ends inside the tag.
 fn scan_tag(bytes: &[u8], name_start: usize) -> Option<Tag> {
+    #[derive(Clone, Copy, PartialEq)]
+    enum State {
+        BeforeName,
+        Name,
+        AfterName,
+        BeforeValue,
+        Unquoted,
+        AfterQuoted,
+    }
     let mut j = name_start;
     while j < bytes.len() && !matches!(bytes[j], b'>' | b'/') && !bytes[j].is_ascii_whitespace() {
         j += 1;
     }
     let name_end = j;
+    let mut state = State::BeforeName;
     let mut has_attributes = false;
-    let mut last = 0u8;
+    let mut font_breakout = false;
+    let mut attribute_start = 0;
     while j < bytes.len() {
         let c = bytes[j];
-        match c {
-            b'>' => {
-                return Some(Tag {
-                    name_end,
-                    end: j + 1,
-                    has_attributes,
-                    self_closing: last == b'/',
-                })
-            }
-            b'"' | b'\'' if last == b'=' => {
+        let space = c.is_ascii_whitespace();
+        if state == State::Name && (space || matches!(c, b'/' | b'>' | b'=')) {
+            let name = &bytes[attribute_start..j];
+            font_breakout |= [b"color".as_slice(), b"face", b"size"]
+                .iter()
+                .any(|n| name.eq_ignore_ascii_case(n));
+        }
+        if c == b'>' {
+            return Some(Tag {
+                name_end,
+                end: j + 1,
+                has_attributes,
+                // A `/` right before, outside a value.
+                self_closing: state == State::BeforeName && bytes[j - 1] == b'/',
+                font_breakout,
+            });
+        }
+        state = match (state, c) {
+            (State::Name, b'=') | (State::AfterName, b'=') => State::BeforeValue,
+            (State::BeforeValue, b'"' | b'\'') => {
                 j += 1 + memchr(c, &bytes[j + 1..])?;
+                State::AfterQuoted
             }
-            _ if c.is_ascii_whitespace() => {}
-            b'/' => {}
-            _ => has_attributes = true,
-        }
-        if !c.is_ascii_whitespace() {
-            last = c;
-        }
+            (State::Unquoted, _) if !space => State::Unquoted,
+            (State::BeforeValue, _) if !space => State::Unquoted,
+            (_, _) if space => match state {
+                State::Name | State::AfterName => State::AfterName,
+                State::BeforeValue => State::BeforeValue,
+                _ => State::BeforeName,
+            },
+            (_, b'/') => State::BeforeName,
+            (State::Name, _) => State::Name,
+            // Any other character, `=` and quotes included, starts a name.
+            (_, _) => {
+                has_attributes = true;
+                attribute_start = j;
+                State::Name
+            }
+        };
         j += 1;
     }
     None
@@ -1347,6 +1333,67 @@ fn find_end_tag(bytes: &[u8], from: usize, name: &[u8]) -> Option<usize> {
             return Some(at + name.len() + memchr(b'>', &bytes[at + name.len()..])? + 1);
         }
         i = at;
+    }
+    None
+}
+
+/// Index just past the `</script>` that ends a script starting at `from`,
+/// in the tokenizer's states for script data: after `<!--`, a `<script>`
+/// makes the next `</script>` part of the text until `-->`.
+fn find_script_end(bytes: &[u8], from: usize) -> Option<usize> {
+    #[derive(PartialEq)]
+    enum State {
+        Data,
+        Escaped,
+        DoubleEscaped,
+    }
+    let script_tag = |at: usize| {
+        bytes
+            .get(at..at + 6)
+            .is_some_and(|n| n.eq_ignore_ascii_case(b"script"))
+            && bytes
+                .get(at + 6)
+                .is_some_and(|&c| c == b'/' || c == b'>' || c.is_ascii_whitespace())
+    };
+    let mut state = State::Data;
+    let mut dashes = 0;
+    let mut j = from;
+    while j < bytes.len() {
+        let c = bytes[j];
+        if c == b'<' {
+            dashes = 0;
+            let end_tag = bytes.get(j + 1) == Some(&b'/') && script_tag(j + 2);
+            match state {
+                _ if end_tag && state != State::DoubleEscaped => {
+                    return Some(j + 8 + memchr(b'>', &bytes[j + 8..])? + 1);
+                }
+                State::DoubleEscaped if end_tag => {
+                    state = State::Escaped;
+                    j += 8;
+                    continue;
+                }
+                State::Data if bytes[j..].starts_with(b"<!--") => {
+                    state = State::Escaped;
+                    dashes = 2;
+                    j += 4;
+                    continue;
+                }
+                State::Escaped if script_tag(j + 1) => {
+                    state = State::DoubleEscaped;
+                    j += 7;
+                    continue;
+                }
+                _ => {}
+            }
+        } else if c == b'-' && state != State::Data {
+            dashes += 1;
+        } else {
+            if c == b'>' && dashes >= 2 {
+                state = State::Data;
+            }
+            dashes = 0;
+        }
+        j += 1;
     }
     None
 }
@@ -1507,13 +1554,37 @@ mod tests {
     }
 
     #[test]
-    fn breakouts_are_read_as_attributes_say() {
-        assert!(is_breakout(b"div", b">"));
-        assert!(is_breakout(b"font", b" COLOR=red>"));
-        assert!(is_breakout(b"font", b" class=\"color\" size>"));
-        assert!(!is_breakout(b"font", b" class=\"color size\">"));
-        assert!(!is_breakout(b"font", b" data-color='x'/>"));
-        assert!(!is_breakout(b"g", b">"));
+    fn tags_are_read_as_the_tokenizer_reads_them() {
+        let tag = |t: &str| scan_tag(t.as_bytes(), 1).expect("tag");
+        let breaks = |t: &str| is_breakout(&t.as_bytes()[1..tag(t).name_end], &tag(t));
+        assert!(breaks("<div>"));
+        assert!(breaks("<font COLOR=red>"));
+        assert!(breaks("<font class=\"color\" size>"));
+        assert!(!breaks("<font class=\"color size\">"));
+        assert!(!breaks("<font data-color='x'/>"));
+        assert!(!breaks("<g>"));
+        // A quote opens a value only right where one starts.
+        assert_eq!(tag("<x =\"><div>\">").end, 6);
+        assert_eq!(tag("<x a==\"><div>\">").end, 8);
+        assert_eq!(tag("<x a = \">\">").end, 11);
+        assert!(tag("<br/>").self_closing);
+        assert!(tag("<g a=\"b\"/>").self_closing);
+        assert!(!tag("<g a=b/>").self_closing);
+        assert!(!tag("<g / >").self_closing);
+        assert!(!tag("<g>").has_attributes);
+        assert!(tag("<g =>").has_attributes);
+    }
+
+    #[test]
+    fn scripts_end_as_the_tokenizer_ends_them() {
+        let end = |s: &str| find_script_end(s.as_bytes(), 0);
+        assert_eq!(end("a</script>b"), Some(10));
+        assert_eq!(end("<!--<script></script>--></script>"), Some(33));
+        assert_eq!(end("<!--<script></script></script>"), Some(30));
+        assert_eq!(end("<!--<script></script>"), None);
+        assert_eq!(end("<!-- </script>"), Some(14));
+        assert_eq!(end("<!--><script></script>"), Some(22));
+        assert_eq!(end("<!--<script>--></script>"), Some(24));
     }
 
     #[test]

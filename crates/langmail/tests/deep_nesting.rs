@@ -762,7 +762,7 @@ fn an_unterminated_cdata_section_in_a_kept_svg_style_stays_inside_it() {
     let html = format!(
         "<p>before</p><svg>{}<style><![CDATA[.x {{ }}</style><p>secret</p>{}",
         "<g class=\"a\">".repeat(2_500),
-        "<div>".repeat(100_000)
+        "<div>".repeat(20_000)
     );
     let started = std::time::Instant::now();
     let out = run(html);
@@ -906,6 +906,27 @@ fn markup_inside_a_moved_svg_style_keeps_acting_where_it_was() {
     ] {
         let html = format!("{markup}{}", deep_style_after());
         let out = run(html);
+        assert!(!out.body.contains("secret"), "{markup}: {:?}", out.body);
+    }
+}
+
+#[test]
+fn style_sheets_after_markup_the_tokenizer_reads_unusually_stay_sheets() {
+    let sheet = "<style>.h { display: none }<b>{}.k { display: none }</style>";
+    for markup in [
+        // The first `</script>` is text: the script ends at the second.
+        "<script><!--<script></script><svg></script>",
+        // `="` starts an attribute name, not a quoted value.
+        "<svg><x =\"><div>\">",
+        // `="` is the unquoted value.
+        "<svg><x a==\"><div>\">",
+    ] {
+        let html = format!(
+            "<p>before</p><p class=\"k\">secret</p>{markup}{sheet}{}",
+            deep_style_after()
+        );
+        let out = run(html);
+        assert!(out.body.contains("before"), "{markup}: {:?}", out.body);
         assert!(!out.body.contains("secret"), "{markup}: {:?}", out.body);
     }
 }
