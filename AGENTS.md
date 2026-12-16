@@ -16,7 +16,7 @@
 What `WORKFLOW.md` and the shared skills need to know about this repository.
 
 - **Issues:** GitHub issues in `langmail/langmail`. A defect in a dependency (`mail-parser`, `htmd`, `scraper`, napi-rs, PyO3) is reported upstream, and the code that works around it links the report. A wrongly extracted email comes with an `.eml` fixture anonymized as `.agents/skills/anonymize-fixture/SKILL.md` says, never the original.
-- **Priorities:** No list: every issue is for now until the maintainer says otherwise. Triage closes a `needs-info` issue as not planned once it has had no reply for 14 days since it started waiting (the latest of the comment that asked, the label, a reopening and the latest reply), unless it is `urgent` or assigned.
+- **Priorities:** Nothing beyond `PRIO.md`.
 - **Scope:** A library published to crates.io, npm and PyPI, so its public API stays compatible in Rust, TypeScript and Python alike: a change a user of any of the three notices is a breaking change and gets a `!` after the type in the PR title, which becomes the squash commit's subject: `release.yml` reads only subjects, so a `BREAKING CHANGE:` footer alone releases no major version. Inside the code, break internal APIs freely and delete old code. The library takes any email, so no input may make it panic; plans may leave out only unlikely cases of extraction quality.
 - **Plan:** Nothing beyond `WORKFLOW.md`.
 - **Dev stack:** None: a library, checked by its tests. `bacon` reruns `cargo test --workspace` on every save.
