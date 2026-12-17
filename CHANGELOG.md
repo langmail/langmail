@@ -1,6 +1,11 @@
 # Changelog
 
 All notable changes to this project will be automatically documented in this file.
+## [1.0.0] - 2026-12-17
+
+### Bug Fixes
+
+- Keep style rules in SVG and MathML when deep nesting is dropped (#165) [**BREAKING**]([b8153ba](https://github.com/langmail/langmail/commit/b8153babf5e8b7b122cd80261aa22c39affcefbd))
 ## [0.16.3] - 2026-12-16
 
 ### Bug Fixes
