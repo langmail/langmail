@@ -4,11 +4,11 @@
 
 Releases are fully automated via CI. When commits are pushed to `main`, the [release workflow](.github/workflows/release.yml) runs:
 
-1. **Check** — Scans commits since the last `v*` tag for conventional commit types
-2. **Prepare** — Bumps versions in `Cargo.toml` and `package.json`, generates changelog, commits, and tags
-3. **Release** — Creates a GitHub Release with generated notes
-4. **Build** — Builds native `.node` binaries for all platforms (Linux x64, macOS x64/arm64, Windows x64, Linux arm64)
-5. **Publish** — Publishes platform packages and the main `langmail` package to npm with provenance
+1. **Check**: scans commits since the last `v*` tag for conventional commit types
+2. **Prepare**: bumps the versions in `Cargo.toml`, `crates/langmail-python/pyproject.toml` and `packages/langmail/package.json`, generates the changelog, and opens a `chore: release vX.Y.Z` PR that merges itself
+3. **Tag and release**: once that PR is merged, tags its squash commit on `main` and creates a GitHub Release with the generated notes
+4. **Build**: builds the native `.node` binaries for every platform and the Python wheels and sdist
+5. **Publish**: publishes the crate to crates.io, the platform packages and the main `langmail` package to npm with provenance, and the wheels to PyPI
 
 No manual steps are needed. Just merge to `main`.
 
@@ -36,9 +36,11 @@ Only `feat`, `fix`, `perf`, and `refactor` commits appear in `CHANGELOG.md`. Bre
 
 | Secret | Purpose |
 |--------|---------|
-| `NPM_TOKEN` | npm publish token with publish access to `langmail` and platform packages |
-| `GITHUB_TOKEN` | Automatically provided; used for GitHub Release creation |
-| `RELEASE_TOKEN` | (Optional) PAT with push access — only needed if branch protection rules block the bot from pushing to `main` |
+| `RELEASE_TOKEN` | PAT that can push and open PRs: pushes the release branch and opens and merges the release PR. A PR merged with `GITHUB_TOKEN` would not start the run that tags and publishes |
+| `CARGO_REGISTRY_TOKEN` | crates.io token with publish access to `langmail` |
+| `NPM_TOKEN` | npm publish token with publish access to `langmail` and the platform packages |
+
+`GITHUB_TOKEN` is provided automatically and creates the tag and the GitHub Release. PyPI needs no secret: it uses trusted publishing from the `pypi` environment.
 
 ## Manual Release Fallback
 

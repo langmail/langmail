@@ -1,6 +1,7 @@
-//! Checks the context agents read in this repository: every repository path
-//! it names in backticks exists, so an agent is never sent to a file or
-//! folder that is not there.
+//! Checks the context agents read in this repository against what it
+//! describes: every repository path it names in backticks exists, so an
+//! agent is never sent to a file or folder that is not there, and
+//! `RELEASING.md` names every secret the release workflow reads.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -77,5 +78,31 @@ fn backticked_repo_paths_exist() {
         missing.is_empty(),
         "paths that do not exist:\n{}",
         missing.join("\n")
+    );
+}
+
+/// `RELEASING.md` is where an agent or maintainer learns what the release
+/// needs, so every secret the release workflow reads is named there.
+#[test]
+fn releasing_md_names_every_release_secret() {
+    let root = repo_root();
+    let workflow = fs::read_to_string(root.join(".github/workflows/release.yml")).unwrap();
+    let releasing = fs::read_to_string(root.join("RELEASING.md")).unwrap();
+    let mut missing: Vec<&str> = workflow
+        .split("secrets.")
+        .skip(1)
+        .map(|rest| {
+            let end = rest
+                .find(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+                .unwrap_or(rest.len());
+            &rest[..end]
+        })
+        .filter(|name| !name.is_empty() && !releasing.contains(&format!("`{name}`")))
+        .collect();
+    missing.sort_unstable();
+    missing.dedup();
+    assert!(
+        missing.is_empty(),
+        "secrets release.yml reads that RELEASING.md does not name: {missing:?}"
     );
 }
