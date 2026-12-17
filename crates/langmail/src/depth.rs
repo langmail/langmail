@@ -128,12 +128,26 @@ const CLOSES_P: &[&[u8]] = &[
     b"listing",
 ];
 
+/// HTML elements that bound the parser's default scope, in which an end tag
+/// finds its element, besides the integration points of SVG and MathML.
+const SCOPE: &[&[u8]] = &[
+    b"applet",
+    b"caption",
+    b"html",
+    b"marquee",
+    b"object",
+    b"select",
+    b"table",
+    b"td",
+    b"template",
+    b"th",
+];
+
 /// Elements that change how the parser reads the tags after them: they bound
-/// the scope in which an end tag finds its element (a `</div>` inside a
-/// `<td>` does not close the `<div>` around the table), or switch to another
-/// insertion mode or namespace. Dropping one alone could end an element that
-/// hides text before the text, so they go with their content, like tags with
-/// attributes.
+/// the scope in which an end tag finds its element ([`SCOPE`]), or switch to
+/// another insertion mode or namespace. Dropping one alone could end an
+/// element that hides text before the text, so they go with their content,
+/// like tags with attributes.
 const STRUCTURAL: &[&[u8]] = &[
     b"applet",
     b"caption",
@@ -249,7 +263,7 @@ const SPECIAL: &[&[u8]] = &[
 
 /// Finds the index of the element the end tag `name` closes as the parser
 /// does, or `None` when the parser ignores it: special and formatting
-/// elements only within their scope, which [`STRUCTURAL`] elements bound
+/// elements only within their scope, which [`SCOPE`] elements bound
 /// (and `<ul>`/`<ol>` for `</li>`, `<button>` for `</p>`), any other element
 /// only up to the first [`SPECIAL`] one. Takes constant time at any depth,
 /// so the pass stays linear (issue #141).
@@ -304,21 +318,40 @@ struct Skip {
     index: usize,
 }
 
+/// The namespace the parser puts an element in.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Ns {
+    Html,
+    Svg,
+    MathMl,
+}
+
 struct Open {
+    /// Its name, after a `/` for an SVG or MathML element, so that the HTML
+    /// rules for end tags and implied ends never find it and the rule for
+    /// end tags in foreign content finds only it.
     name: Vec<u8>,
-    /// The index of the nearest [`STRUCTURAL`] element at or below this one
-    /// in the stack of open elements.
+    ns: Ns,
+    /// The index of the nearest element at or below this one that bounds
+    /// the parser's default scope ([`SCOPE`], the integration points), in
+    /// which an end tag finds its element: a `</div>` inside a `<td>` does
+    /// not close the `<div>` around the table.
     structural: Option<usize>,
-    /// The same for [`SPECIAL`] and [`STRUCTURAL`] elements.
+    /// The same for HTML [`SPECIAL`] and [`SCOPE`] elements.
     special: Option<usize>,
     /// The same for the elements at which a `<li>`, `<dd>` or `<dt>` start
-    /// tag stops looking for one to close: [`SPECIAL`] and [`STRUCTURAL`]
-    /// ones other than [`LIST_ITEM_PASSES`].
+    /// tag stops looking for one to close: special ones other than
+    /// [`LIST_ITEM_PASSES`].
     list_item_stop: Option<usize>,
-    /// The index of the nearest element at or below this one that is
-    /// neither [`SPECIAL`] nor [`STRUCTURAL`], as it was when this one was
-    /// pushed.
+    /// The index of the nearest element at or below this one that is not
+    /// special, as it was when this one was pushed.
     plain: Option<usize>,
+    /// The same for HTML elements and integration points, where a breakout
+    /// from foreign content stops popping ([`break_out`]).
+    html_point: Option<usize>,
+    /// The same for HTML elements, where an end tag in foreign content stops
+    /// looking for an element of its name.
+    html_below: Option<usize>,
     /// Where its start tag begins.
     start: usize,
     /// Dropped alone: its start tag goes, its content stays.
@@ -329,6 +362,31 @@ struct Open {
     /// ([`adopt`]) while the elements above it stay open. It keeps its slot,
     /// so that no index above it shifts, but no longer counts as open.
     gone: bool,
+    /// For an SVG or MathML `<style>`, its index in the recorded blocks.
+    sheet: Option<usize>,
+}
+
+/// A `<style>` block. Its rules apply to the whole document, so dropping it
+/// could show text it hides elsewhere.
+struct StyleBlock {
+    start: usize,
+    /// Where it ends: past its end tag, or where the parser pops an SVG or
+    /// MathML one; `None` at the end of the input.
+    end: Option<usize>,
+    /// Set for a `<style>` the parser reads as SVG or MathML, whose content
+    /// is markup rather than raw text.
+    foreign: Option<ForeignSheet>,
+}
+
+/// What of an SVG or MathML `<style>` is a style sheet: the text right
+/// inside it, CDATA sections included.
+struct ForeignSheet {
+    /// Index just past its start tag.
+    tag_end: usize,
+    /// Its text runs.
+    text: Vec<(usize, usize)>,
+    /// Its last run is a CDATA section the input ends in.
+    open_cdata: bool,
 }
 
 /// Removes the start tags that nest deeper than [`MAX_PARSE_DEPTH`] by a
@@ -338,7 +396,8 @@ struct Open {
 ///
 /// A start tag without attributes goes with its end tag, and its content
 /// stays. A start tag with attributes, of an unrendered element such as
-/// `<template>`, or of a [`STRUCTURAL`] or [`FORMATTING`] element goes with
+/// `<template>`, of a [`STRUCTURAL`] or [`FORMATTING`] element, or that
+/// ends SVG or MathML content ([`BREAKOUT`]) goes with
 /// everything inside it, text included, once it nests deeper than
 /// [`MAX_ATTRIBUTED_DEPTH`]: a `style`, `hidden`, `class` or colour
 /// attribute may hide that text, and dropping it can never show what was
@@ -353,6 +412,12 @@ struct Open {
 /// formatting element off its stack while keeping a dropped element above
 /// it open ([`adopt`]).
 ///
+/// The count follows SVG and MathML as the parser does (issue #144): a
+/// breakout tag such as `<div>` pops the foreign elements, and HTML
+/// integration points such as `<foreignObject>` read HTML again. So it
+/// knows whether a `<style>` is a style sheet of raw text or an SVG element
+/// whose content is markup.
+///
 /// Only the parse time depends on the count being right: [`flatten`] caps
 /// the parsed tree exactly.
 pub(crate) fn limit_open_tags(html: &str) -> Cow<'_, str> {
@@ -360,7 +425,6 @@ pub(crate) fn limit_open_tags(html: &str) -> Cow<'_, str> {
     let mut stack: Vec<Open> = Vec::new();
     let mut counts = Counts {
         open: HashMap::new(),
-        foreign: 0,
         depth: 0,
         dropped: 0,
         first_dropped: None,
@@ -368,22 +432,46 @@ pub(crate) fn limit_open_tags(html: &str) -> Cow<'_, str> {
     };
     let mut removed: Vec<(usize, usize)> = Vec::new();
     let mut skip: Option<Skip> = None;
-    // Everything from here to the end of the input goes.
+    // Everything from here to the end of the input goes. The count goes on
+    // after it, to read the `<style>` blocks there.
     let mut cut: Option<usize> = None;
-    // Every `<style>` block, with where its end tag ends if it has one:
-    // their rules apply to the whole document, so dropping one could show
-    // text it hides elsewhere. Those inside what goes are kept.
-    let mut styles: Vec<(usize, Option<usize>)> = Vec::new();
+    let mut styles: Vec<StyleBlock> = Vec::new();
+    // The SVG and MathML `<style>` elements open: their index in `styles`
+    // and in the stack.
+    let mut sheets: Vec<(usize, usize)> = Vec::new();
+    // Where the text since the last token begins.
+    let mut text_start = 0;
     let mut i = 0;
 
-    while let Some(offset) = memchr(b'<', &bytes[i..]) {
+    loop {
+        let Some(offset) = memchr(b'<', &bytes[i..]) else {
+            add_text(&stack, &mut styles, text_start, bytes.len());
+            break;
+        };
         let start = i + offset;
         let rest = &bytes[start..];
+        let foreign = stack.last().is_some_and(|o| o.ns != Ns::Html);
+        if foreign && rest.starts_with(b"<![CDATA[") {
+            // Text in foreign content, up to `]]>`.
+            match find(&bytes[start + 9..], b"]]>") {
+                Some(end) => i = start + 9 + end + 3,
+                None => {
+                    add_text(&stack, &mut styles, text_start, bytes.len());
+                    if let Some(f) = sheet_mut(&stack, &mut styles) {
+                        f.open_cdata = true;
+                    }
+                    break;
+                }
+            }
+            continue;
+        }
         if rest.starts_with(b"<!--") {
+            add_text(&stack, &mut styles, text_start, start);
             match comment_end(&bytes[start + 4..]) {
                 Some(end) => i = start + 4 + end,
                 None => break,
             }
+            text_start = i;
             continue;
         }
         let is_end = rest.get(1) == Some(&b'/');
@@ -391,10 +479,12 @@ pub(crate) fn limit_open_tags(html: &str) -> Cow<'_, str> {
         if !bytes.get(name_start).is_some_and(u8::is_ascii_alphabetic) {
             if matches!(rest.get(1), Some(b'!' | b'?' | b'/')) {
                 // A doctype, processing instruction or bogus comment.
+                add_text(&stack, &mut styles, text_start, start);
                 match memchr(b'>', &bytes[start..]) {
                     Some(end) => i = start + end + 1,
                     None => break,
                 }
+                text_start = i;
             } else {
                 i = start + 1;
             }
@@ -403,222 +493,304 @@ pub(crate) fn limit_open_tags(html: &str) -> Cow<'_, str> {
         let Some(tag) = scan_tag(bytes, name_start) else {
             break;
         };
+        add_text(&stack, &mut styles, text_start, start);
         let name = bytes[name_start..tag.name_end].to_ascii_lowercase();
         i = tag.end;
+        text_start = i;
+        let mut stop = false;
+        let style_end = is_end && name == b"style";
 
-        if cut.is_some() {
-            // Everything from here goes, except `<style>` blocks, which the
-            // rest of the document still needs.
-            if !is_end && name == b"plaintext" && counts.foreign == 0 {
+        'token: {
+            if is_end {
+                let mut foreign = foreign;
+                if foreign && matches!(name.as_slice(), b"p" | b"br") {
+                    if let Err(at) = break_out(&mut stack, &mut counts, skip.as_ref()) {
+                        cut_at(&mut cut, at);
+                        break 'token;
+                    }
+                    foreign = false;
+                }
+                if foreign {
+                    // The parser closes the nearest foreign element of
+                    // this name, unless an HTML element comes first: the
+                    // HTML rules then take the end tag.
+                    let below = stack.last().and_then(|o| o.html_below);
+                    let key = foreign_key(&name);
+                    if let Some(at) = counts.nearest(&key).filter(|&at| Some(at) > below) {
+                        let matched = stack[at].dropped;
+                        match pop_from(&mut stack, &mut counts, at) {
+                            Err(start) => cut_at(&mut cut, start),
+                            Ok(_) => {
+                                if let Some(s) = &skip {
+                                    if s.index == at {
+                                        removed.push((s.start, tag.end));
+                                        skip = None;
+                                    } else if s.index > at {
+                                        // Closed by an ancestor's end tag.
+                                        cut_at(&mut cut, s.start);
+                                    }
+                                } else if matched {
+                                    removed.push((start, tag.end));
+                                }
+                            }
+                        }
+                        break 'token;
+                    }
+                }
+                if !counts.is_open(&name) {
+                    break 'token;
+                }
+                let Some(at) = end_tag_target(&stack, &counts, &name) else {
+                    break 'token;
+                };
+                if FORMATTING.contains(&name.as_slice())
+                    && stack.last().and_then(|o| o.special) > Some(at)
+                {
+                    // The parser takes the element off its stack and leaves
+                    // the special element above it open (the adoption agency
+                    // algorithm).
+                    if let Some(s) = &skip {
+                        cut_at(&mut cut, s.start);
+                    } else if let Err(start) = adopt(&mut stack, &mut counts, at, None) {
+                        cut_at(&mut cut, start);
+                    }
+                    break 'token;
+                }
+                let unsure = counts.unsure_at(at);
+                let popped: Vec<Open> = stack.drain(at..).collect();
+                for o in &popped {
+                    counts.close(o);
+                }
+                counts.trim(stack.len());
+                if unsure {
+                    if let Some(o) = popped.iter().find(|o| o.dropped) {
+                        // The parser may have removed the element (`adopt`),
+                        // so the end tags of the dropped ones may still come.
+                        cut_at(&mut cut, o.start);
+                        break 'token;
+                    }
+                }
+                let (matched, above) = popped.split_first().expect("at < len");
+                // The parser rearranges misnested formatting elements (the
+                // adoption agency algorithm).
+                let rearranged = FORMATTING.contains(&name.as_slice())
+                    && above
+                        .iter()
+                        .any(|o| !o.gone && !IMPLIED_END.contains(&o.name.as_slice()));
+                if let Some(s) = &skip {
+                    // A formatting element left open inside would be
+                    // reopened around the text after it.
+                    if rearranged
+                        || above
+                            .iter()
+                            .any(|o| !o.gone && FORMATTING.contains(&o.name.as_slice()))
+                    {
+                        cut_at(&mut cut, s.start);
+                        break 'token;
+                    }
+                    if s.index == stack.len() {
+                        removed.push((s.start, tag.end));
+                        skip = None;
+                    } else if s.index > stack.len() {
+                        // Closed by an ancestor's end tag.
+                        cut_at(&mut cut, s.start);
+                    }
+                    break 'token;
+                }
+                if rearranged {
+                    if let Some(o) = popped.iter().find(|o| o.dropped) {
+                        // The parser may end it elsewhere, so its end tag
+                        // may still come.
+                        cut_at(&mut cut, o.start);
+                        break 'token;
+                    }
+                }
+                if matched.dropped {
+                    removed.push((start, tag.end));
+                }
+                break 'token;
+            }
+
+            let mut as_html = reads_as_html(stack.last(), &name);
+            let broke_out = !as_html && is_breakout(&name, &tag);
+            if broke_out {
+                if let Err(at) = break_out(&mut stack, &mut counts, skip.as_ref()) {
+                    cut_at(&mut cut, at);
+                    break 'token;
+                }
+                as_html = true;
+            }
+            let ns = match (as_html, name.as_slice()) {
+                (true, b"svg") => Ns::Svg,
+                (true, b"math") => Ns::MathMl,
+                (true, _) => Ns::Html,
+                (false, _) => stack.last().map_or(Ns::Html, |o| o.ns),
+            };
+            let (changed, implied) = if ns == Ns::Html {
+                if name == b"plaintext" {
+                    stop = true;
+                    break 'token;
+                }
+                if RAW_TEXT.contains(&name.as_slice()) {
+                    let end = if name == b"script" {
+                        find_script_end(bytes, tag.end)
+                    } else {
+                        find_end_tag(bytes, tag.end, &name)
+                    };
+                    if name == b"style" {
+                        styles.push(StyleBlock {
+                            start,
+                            end,
+                            foreign: None,
+                        });
+                    }
+                    match end {
+                        Some(end) => {
+                            i = end;
+                            text_start = end;
+                        }
+                        None => stop = true,
+                    }
+                    break 'token;
+                }
+                if VOID.contains(&name.as_slice()) {
+                    break 'token;
+                }
+                if counts.is_open(&name)
+                    && matches!(name.as_slice(), b"html" | b"head" | b"body" | b"form")
+                {
+                    // The parser ignores a second one.
+                    break 'token;
+                }
+                if TABLE_PARTS.contains(&name.as_slice())
+                    && !counts.is_open(b"table")
+                    && !counts.is_open(b"template")
+                {
+                    // The parser ignores them outside a table.
+                    break 'token;
+                }
+                match close_implied(
+                    &mut stack,
+                    &mut counts,
+                    &name,
+                    skip.as_ref().map(|s| s.start),
+                ) {
+                    Ok(closed) => closed,
+                    Err(start) => {
+                        cut_at(&mut cut, start);
+                        break 'token;
+                    }
+                }
+            } else {
+                if tag.self_closing {
+                    break 'token;
+                }
+                (stack.len(), true)
+            };
+            if let Some(s) = skip.as_ref().filter(|s| s.index >= changed) {
+                // Closed by this start tag, as a `<p>` by a `<div>`.
+                if !implied {
+                    cut_at(&mut cut, s.start);
+                    break 'token;
+                }
+                removed.push((s.start, start));
+                skip = None;
+            }
+            let mut dropped = false;
+            if skip.is_none() {
+                // Dropped alone, a breakout would leave the foreign elements
+                // open, and the parser would nest what follows in them.
+                if tag.has_attributes
+                    || broke_out
+                    || STRUCTURAL.contains(&name.as_slice())
+                    || FORMATTING.contains(&name.as_slice())
+                    || UNRENDERED.iter().any(|u| u.as_bytes() == name)
+                {
+                    if counts.depth >= MAX_ATTRIBUTED_DEPTH {
+                        skip = Some(Skip {
+                            start,
+                            index: stack.len(),
+                        });
+                    }
+                } else if counts.depth >= MAX_PARSE_DEPTH {
+                    dropped = true;
+                    removed.push((start, tag.end));
+                }
+            }
+            let below = stack.last();
+            let at = stack.len();
+            let point = match ns {
+                Ns::Html => true,
+                Ns::Svg => SVG_HTML_POINTS.contains(&name.as_slice()),
+                Ns::MathMl => MATHML_TEXT_POINTS.contains(&name.as_slice()),
+            };
+            let structural = match ns {
+                Ns::Html => SCOPE.contains(&name.as_slice()),
+                _ => point,
+            };
+            let special = ns == Ns::Html && (structural || SPECIAL.contains(&name.as_slice()));
+            let inherit = |is: bool, of: fn(&Open) -> Option<usize>| {
+                if is {
+                    Some(at)
+                } else {
+                    below.and_then(of)
+                }
+            };
+            let sheet = (ns != Ns::Html && name == b"style").then(|| {
+                styles.push(StyleBlock {
+                    start,
+                    end: None,
+                    foreign: Some(ForeignSheet {
+                        tag_end: tag.end,
+                        text: Vec::new(),
+                        open_cdata: false,
+                    }),
+                });
+                sheets.push((styles.len() - 1, at));
+                styles.len() - 1
+            });
+            let o = Open {
+                plain: inherit(!special, |b| b.plain),
+                structural: inherit(structural, |b| b.structural),
+                special: inherit(special, |b| b.special),
+                list_item_stop: inherit(
+                    special && !LIST_ITEM_PASSES.contains(&name.as_slice()),
+                    |b| b.list_item_stop,
+                ),
+                html_point: inherit(point, |b| b.html_point),
+                html_below: inherit(ns == Ns::Html, |b| b.html_below),
+                name: if ns == Ns::Html {
+                    name
+                } else {
+                    foreign_key(&name)
+                },
+                ns,
+                start,
+                dropped,
+                seen: !dropped && skip.is_none(),
+                gone: false,
+                sheet,
+            };
+            counts.push(&o, at);
+            stack.push(o);
+        }
+
+        // The SVG and MathML `<style>` elements this token closed.
+        while let Some(&(k, at)) = sheets.last() {
+            if at < stack.len() {
                 break;
             }
-            if name == b"svg" || name == b"math" {
-                if is_end {
-                    counts.foreign = counts.foreign.saturating_sub(1);
-                } else if !tag.self_closing {
-                    counts.foreign += 1;
-                }
-            }
-            if !is_end && name == b"style" && counts.foreign > 0 {
-                // The parser may have left the `<svg>` at an HTML tag the
-                // count does not follow; kept at the top, it can only hide
-                // more.
-                styles.push((start, find_end_tag(bytes, tag.end, &name)));
-            }
-            if !is_end && RAW_TEXT.contains(&name.as_slice()) && counts.foreign == 0 {
-                let end = find_end_tag(bytes, tag.end, &name);
-                if name == b"style" {
-                    styles.push((start, end));
-                }
-                match end {
-                    Some(end) => i = end,
-                    None => break,
-                }
-            }
-            continue;
+            sheets.pop();
+            let own = style_end && at == stack.len();
+            styles[k].end = Some(if own { tag.end } else { start });
         }
-
-        if is_end {
-            if !counts.is_open(&name) {
-                continue;
-            }
-            let Some(at) = end_tag_target(&stack, &counts, &name) else {
-                continue;
-            };
-            if FORMATTING.contains(&name.as_slice())
-                && stack.last().and_then(|o| o.special) > Some(at)
-            {
-                // The parser takes the element off its stack and leaves the
-                // special element above it open (the adoption agency
-                // algorithm).
-                if let Some(s) = &skip {
-                    cut = Some(s.start);
-                } else if let Err(start) = adopt(&mut stack, &mut counts, at, None) {
-                    cut = Some(start);
-                }
-                continue;
-            }
-            let unsure = counts.unsure_at(at);
-            let popped: Vec<Open> = stack.drain(at..).collect();
-            for o in &popped {
-                counts.close(o);
-            }
-            counts.trim(stack.len());
-            if unsure {
-                if let Some(o) = popped.iter().find(|o| o.dropped) {
-                    // The parser may have removed the element (`adopt`), so
-                    // the end tags of the dropped ones may still come.
-                    cut = Some(o.start);
-                    continue;
-                }
-            }
-            let (matched, above) = popped.split_first().expect("at < len");
-            // The parser rearranges misnested formatting elements (the
-            // adoption agency algorithm).
-            let rearranged = FORMATTING.contains(&name.as_slice())
-                && above
-                    .iter()
-                    .any(|o| !o.gone && !IMPLIED_END.contains(&o.name.as_slice()));
-            if let Some(s) = &skip {
-                // A formatting element left open inside would be reopened
-                // around the text after it.
-                if rearranged
-                    || above
-                        .iter()
-                        .any(|o| !o.gone && FORMATTING.contains(&o.name.as_slice()))
-                {
-                    cut = Some(s.start);
-                    continue;
-                }
-                if s.index == stack.len() {
-                    removed.push((s.start, tag.end));
-                    skip = None;
-                } else if s.index > stack.len() {
-                    // Closed by an ancestor's end tag.
-                    cut = Some(s.start);
-                    continue;
-                }
-                continue;
-            }
-            if rearranged {
-                if let Some(o) = popped.iter().find(|o| o.dropped) {
-                    // The parser may end it elsewhere, so its end tag may
-                    // still come.
-                    cut = Some(o.start);
-                    continue;
-                }
-            }
-            if matched.dropped {
-                removed.push((start, tag.end));
-            }
-            continue;
-        }
-
-        // In `<svg>` and `<math>`, these are ordinary elements.
-        if name == b"plaintext" && counts.foreign == 0 {
+        if stop {
             break;
         }
-        if name == b"style" && counts.foreign > 0 && skip.is_some() {
-            // As in cut mode above.
-            styles.push((start, find_end_tag(bytes, tag.end, &name)));
-        }
-        if RAW_TEXT.contains(&name.as_slice()) && counts.foreign == 0 {
-            let end = find_end_tag(bytes, tag.end, &name);
-            if name == b"style" {
-                styles.push((start, end));
-            }
-            match end {
-                Some(end) => i = end,
-                None => break,
-            }
-            continue;
-        }
-        if VOID.contains(&name.as_slice()) || (tag.self_closing && counts.foreign > 0) {
-            continue;
-        }
-        if counts.is_open(&name) && matches!(name.as_slice(), b"html" | b"head" | b"body" | b"form")
-        {
-            // The parser ignores a second one.
-            continue;
-        }
-        if TABLE_PARTS.contains(&name.as_slice())
-            && counts.foreign == 0
-            && !counts.is_open(b"table")
-            && !counts.is_open(b"template")
-        {
-            // The parser ignores them outside a table.
-            continue;
-        }
-        let (changed, implied) = match close_implied(
-            &mut stack,
-            &mut counts,
-            &name,
-            skip.as_ref().map(|s| s.start),
-        ) {
-            Ok(closed) => closed,
-            Err(start) => {
-                cut = Some(start);
-                continue;
-            }
-        };
-        if let Some(s) = skip.as_ref().filter(|s| s.index >= changed) {
-            // Closed by this start tag, as a `<p>` by a `<div>`.
-            if !implied {
-                cut = Some(s.start);
-                continue;
-            }
-            removed.push((s.start, start));
-            skip = None;
-        }
-        let mut dropped = false;
-        if skip.is_none() {
-            if tag.has_attributes
-                || STRUCTURAL.contains(&name.as_slice())
-                || FORMATTING.contains(&name.as_slice())
-                || UNRENDERED.iter().any(|u| u.as_bytes() == name)
-            {
-                if counts.depth >= MAX_ATTRIBUTED_DEPTH {
-                    skip = Some(Skip {
-                        start,
-                        index: stack.len(),
-                    });
-                }
-            } else if counts.depth >= MAX_PARSE_DEPTH {
-                dropped = true;
-                removed.push((start, tag.end));
-            }
-        }
-        let below = stack.last();
-        let at = stack.len();
-        let structural = STRUCTURAL.contains(&name.as_slice());
-        let special = structural || SPECIAL.contains(&name.as_slice());
-        let inherit = |is: bool, of: fn(&Open) -> Option<usize>| {
-            if is {
-                Some(at)
-            } else {
-                below.and_then(of)
-            }
-        };
-        let o = Open {
-            plain: inherit(!special, |b| b.plain),
-            structural: inherit(structural, |b| b.structural),
-            special: inherit(special, |b| b.special),
-            list_item_stop: inherit(
-                special && !LIST_ITEM_PASSES.contains(&name.as_slice()),
-                |b| b.list_item_stop,
-            ),
-            name,
-            start,
-            dropped,
-            seen: !dropped && skip.is_none(),
-            gone: false,
-        };
-        counts.push(&o, at);
-        stack.push(o);
     }
 
     if let Some(s) = skip {
-        cut = Some(cut.map_or(s.start, |c| c.min(s.start)));
+        cut_at(&mut cut, s.start);
     }
     if let Some(cut) = cut {
         removed.retain(|&(start, _)| start < cut);
@@ -627,47 +799,201 @@ pub(crate) fn limit_open_tags(html: &str) -> Cow<'_, str> {
     if removed.is_empty() {
         return Cow::Borrowed(html);
     }
-    // The kept `<style>` blocks go first, after a leading doctype, where the
-    // parser always reads them as style sheets: where they were dropped, an
-    // `<svg>` may be open, which would read their content as markup. The
-    // others move with them, so that their rules keep their order in the
-    // cascade.
-    let mut ranges = removed.iter().peekable();
-    let any_kept = styles.iter().any(|&(start, _)| {
-        while ranges.next_if(|&&(_, e)| e <= start).is_some() {}
-        ranges.peek().is_some_and(|&&(s, _)| s <= start)
+    let mut removed = merge(removed);
+    // The `<style>` blocks go first, after a leading doctype, where the
+    // parser always reads them as style sheets, once any of them is in what
+    // goes: where it was, an `<svg>` may be open, which would read its
+    // content as markup. All move, so that their rules keep their order in
+    // the cascade. An SVG or MathML one moves as such, with only its text,
+    // so that no markup inside it becomes rules; its markup stays.
+    let any_kept = styles.iter().any(|s| {
+        let end = s.end.unwrap_or(html.len());
+        let at = removed.partition_point(|&(_, e)| e <= s.start);
+        removed.get(at).is_some_and(|&(start, _)| start < end)
     });
     let mut kept = String::new();
     if any_kept {
-        let mut moved = Vec::new();
-        let mut ranges = removed.iter().peekable();
-        for &(start, end) in &styles {
-            match end {
-                Some(end) => kept.push_str(&html[start..end]),
+        for s in &styles {
+            match (&s.foreign, s.end) {
+                (None, Some(end)) => kept.push_str(&html[s.start..end]),
                 // Closed, so it does not take in the rest of the document.
-                None => {
-                    kept.push_str(&html[start..]);
+                (None, None) => {
+                    kept.push_str(&html[s.start..]);
                     kept.push_str("\n</style>");
                 }
+                (Some(f), _) => {
+                    kept.push_str("<svg>");
+                    kept.push_str(&html[s.start..f.tag_end]);
+                    for (n, &(from, to)) in f.text.iter().enumerate() {
+                        if n > 0 {
+                            // Keeps a character reference from forming
+                            // across two runs.
+                            kept.push_str("<!---->");
+                        }
+                        kept.push_str(&html[from..to]);
+                    }
+                    if f.open_cdata {
+                        kept.push_str("]]>");
+                    }
+                    kept.push_str("</style></svg>");
+                }
             }
-            while ranges.next_if(|&&(_, e)| e <= start).is_some() {}
-            if !ranges.peek().is_some_and(|&&(s, _)| s <= start) {
-                moved.push((start, end.unwrap_or(html.len())));
+            match &s.foreign {
+                None => removed.push((s.start, s.end.unwrap_or(html.len()))),
+                // Only its text goes: an HTML tag in an integration point
+                // inside it, such as `<body hidden>`, acts outside it.
+                Some(f) => removed.extend(&f.text),
             }
         }
-        removed.extend(moved);
-        removed.sort_unstable();
+        removed = merge(removed);
     }
     let mut out = String::with_capacity(html.len() + kept.len());
     let mut copied = doctype_end(html);
     out.push_str(&html[..copied]);
     out.push_str(&kept);
     for (start, end) in removed {
+        // A range may start inside the doctype.
+        let start = start.max(copied);
         out.push_str(&html[copied..start]);
-        copied = end;
+        copied = copied.max(end);
     }
     out.push_str(&html[copied..]);
     Cow::Owned(out)
+}
+
+/// Sorts the ranges and joins those that overlap or touch.
+fn merge(mut ranges: Vec<(usize, usize)>) -> Vec<(usize, usize)> {
+    ranges.sort_unstable();
+    let mut merged: Vec<(usize, usize)> = Vec::with_capacity(ranges.len());
+    for (start, end) in ranges {
+        match merged.last_mut() {
+            Some(last) if start <= last.1 => last.1 = last.1.max(end),
+            _ => merged.push((start, end)),
+        }
+    }
+    merged
+}
+
+fn cut_at(cut: &mut Option<usize>, at: usize) {
+    *cut = Some(cut.map_or(at, |c| c.min(at)));
+}
+
+/// The text the current node holds, if it is an SVG or MathML `<style>`.
+fn sheet_mut<'a>(stack: &[Open], styles: &'a mut [StyleBlock]) -> Option<&'a mut ForeignSheet> {
+    let k = stack.last()?.sheet?;
+    styles.get_mut(k)?.foreign.as_mut()
+}
+
+/// Records the text from `from` to `to` for the current node, if it is an
+/// SVG or MathML `<style>`.
+fn add_text(stack: &[Open], styles: &mut [StyleBlock], from: usize, to: usize) {
+    if from < to {
+        if let Some(f) = sheet_mut(stack, styles) {
+            f.text.push((from, to));
+        }
+    }
+}
+
+fn foreign_key(name: &[u8]) -> Vec<u8> {
+    [b"/", name].concat()
+}
+
+/// SVG elements in which the parser reads start tags and text as HTML.
+const SVG_HTML_POINTS: &[&[u8]] = &[b"foreignobject", b"desc", b"title"];
+
+/// MathML elements in which the parser reads start tags but `<mglyph>` and
+/// `<malignmark>`, and text, as HTML.
+const MATHML_TEXT_POINTS: &[&[u8]] = &[b"mi", b"mo", b"mn", b"ms", b"mtext"];
+
+/// Whether the parser reads the start tag `name` as HTML with `top` as the
+/// current node (html5ever's `is_foreign`). scraper never makes an
+/// `<annotation-xml>` an HTML integration point.
+fn reads_as_html(top: Option<&Open>, name: &[u8]) -> bool {
+    let Some(top) = top else {
+        return true;
+    };
+    let local = top.name.get(1..).unwrap_or_default();
+    match top.ns {
+        Ns::Html => true,
+        Ns::Svg => SVG_HTML_POINTS.contains(&local),
+        Ns::MathMl => {
+            (MATHML_TEXT_POINTS.contains(&local) && !matches!(name, b"mglyph" | b"malignmark"))
+                || (local == b"annotation-xml" && name == b"svg")
+        }
+    }
+}
+
+/// Start tags that end foreign content (and the end tags `</br>` and
+/// `</p>`, see [`limit_open_tags`]).
+const BREAKOUT: &[&[u8]] = &[
+    b"b",
+    b"big",
+    b"blockquote",
+    b"body",
+    b"br",
+    b"center",
+    b"code",
+    b"dd",
+    b"div",
+    b"dl",
+    b"dt",
+    b"em",
+    b"embed",
+    b"h1",
+    b"h2",
+    b"h3",
+    b"h4",
+    b"h5",
+    b"h6",
+    b"head",
+    b"hr",
+    b"i",
+    b"img",
+    b"li",
+    b"listing",
+    b"menu",
+    b"meta",
+    b"nobr",
+    b"ol",
+    b"p",
+    b"pre",
+    b"ruby",
+    b"s",
+    b"small",
+    b"span",
+    b"strong",
+    b"strike",
+    b"sub",
+    b"sup",
+    b"table",
+    b"tt",
+    b"u",
+    b"ul",
+    b"var",
+];
+
+/// Whether the start tag `name` ends foreign content: a `<font>` only
+/// with a `color`, `face` or `size` attribute.
+fn is_breakout(name: &[u8], tag: &Tag) -> bool {
+    BREAKOUT.contains(&name) || (name == b"font" && tag.font_breakout)
+}
+
+/// Pops the foreign elements above the nearest HTML element or integration
+/// point, as the parser does for a breakout tag in foreign content. Returns
+/// where to cut when that closes an element dropped with its content, or
+/// as [`pop_from`] says.
+fn break_out(stack: &mut Vec<Open>, counts: &mut Counts, skip: Option<&Skip>) -> Result<(), usize> {
+    let from = stack
+        .last()
+        .and_then(|o| o.html_point)
+        .map_or(0, |at| at + 1);
+    if from >= stack.len() {
+        return Ok(());
+    }
+    if let Some(s) = skip.filter(|s| s.index >= from) {
+        return Err(s.start);
+    }
+    pop_from(stack, counts, from).map(|_| ())
 }
 
 /// Index just past a doctype that starts `html` after whitespace, or 0.
@@ -690,8 +1016,6 @@ struct Counts {
     /// The indices in the stack of the open elements of each name, innermost
     /// last, so that finding the nearest one costs no scan of the stack.
     open: HashMap<Vec<u8>, Vec<usize>>,
-    /// How many `<svg>` and `<math>` elements are open.
-    foreign: usize,
     /// How many open elements the parser sees ([`Open::seen`]).
     depth: usize,
     /// How many open elements are [`Open::dropped`].
@@ -733,9 +1057,6 @@ impl Counts {
 
     fn push(&mut self, o: &Open, at: usize) {
         self.open.entry(o.name.clone()).or_default().push(at);
-        if o.name == b"svg" || o.name == b"math" {
-            self.foreign += 1;
-        }
         self.depth += usize::from(o.seen);
         if o.dropped && self.dropped == 0 {
             self.first_dropped = Some(o.start);
@@ -752,9 +1073,6 @@ impl Counts {
         // indices are the last ones of its list.
         if let Some(at) = self.open.get_mut(&o.name) {
             at.pop();
-        }
-        if o.name == b"svg" || o.name == b"math" {
-            self.foreign = self.foreign.saturating_sub(1);
         }
         self.depth -= usize::from(o.seen);
         self.dropped -= usize::from(o.dropped);
@@ -836,7 +1154,12 @@ fn close_implied(
         return Ok((stack.len(), implied));
     }
     if CLOSES_P.contains(&name) {
-        if let Some(at) = nearest_in_scope(counts, &[b"p"], P_SCOPE) {
+        // In button scope: the default scope and `<button>`.
+        let bound = stack
+            .last()
+            .and_then(|o| o.structural)
+            .max(counts.nearest(b"button"));
+        if let Some(at) = counts.nearest(b"p").filter(|&at| Some(at) > bound) {
             implied &= pop_from(stack, counts, at)?;
         }
     }
@@ -896,20 +1219,6 @@ fn adopt(
     Ok(())
 }
 
-/// Elements that end the scope in which a start tag closes an open `<p>`.
-const P_SCOPE: &[&[u8]] = &[
-    b"applet",
-    b"button",
-    b"caption",
-    b"html",
-    b"marquee",
-    b"object",
-    b"table",
-    b"td",
-    b"template",
-    b"th",
-];
-
 /// The index of the innermost open element with one of `names`, unless an
 /// element with one of `bounds` is open inside it.
 fn nearest_in_scope(counts: &Counts, names: &[&[u8]], bounds: &[&[u8]]) -> Option<usize> {
@@ -941,39 +1250,75 @@ struct Tag {
     end: usize,
     has_attributes: bool,
     self_closing: bool,
+    /// Has a `color`, `face` or `size` attribute, which makes a `<font>` end
+    /// foreign content.
+    font_breakout: bool,
 }
 
-/// Reads a tag whose name starts at `name_start`, up to its `>`, skipping
-/// quoted attribute values. `None` when the input ends inside the tag.
+/// Reads a tag whose name starts at `name_start`, up to its `>`, in the
+/// tokenizer's states for attributes, so that a quote opens a value only
+/// where the tokenizer's does (`<x ="><div>">` is one attribute name and a
+/// `<div>`). `None` when the input ends inside the tag.
 fn scan_tag(bytes: &[u8], name_start: usize) -> Option<Tag> {
+    #[derive(Clone, Copy, PartialEq)]
+    enum State {
+        BeforeName,
+        Name,
+        AfterName,
+        BeforeValue,
+        Unquoted,
+        AfterQuoted,
+    }
     let mut j = name_start;
     while j < bytes.len() && !matches!(bytes[j], b'>' | b'/') && !bytes[j].is_ascii_whitespace() {
         j += 1;
     }
     let name_end = j;
+    let mut state = State::BeforeName;
     let mut has_attributes = false;
-    let mut last = 0u8;
+    let mut font_breakout = false;
+    let mut attribute_start = 0;
     while j < bytes.len() {
         let c = bytes[j];
-        match c {
-            b'>' => {
-                return Some(Tag {
-                    name_end,
-                    end: j + 1,
-                    has_attributes,
-                    self_closing: last == b'/',
-                })
-            }
-            b'"' | b'\'' if last == b'=' => {
+        let space = c.is_ascii_whitespace();
+        if state == State::Name && (space || matches!(c, b'/' | b'>' | b'=')) {
+            let name = &bytes[attribute_start..j];
+            font_breakout |= [b"color".as_slice(), b"face", b"size"]
+                .iter()
+                .any(|n| name.eq_ignore_ascii_case(n));
+        }
+        if c == b'>' {
+            return Some(Tag {
+                name_end,
+                end: j + 1,
+                has_attributes,
+                // A `/` right before, outside a value.
+                self_closing: state == State::BeforeName && bytes[j - 1] == b'/',
+                font_breakout,
+            });
+        }
+        state = match (state, c) {
+            (State::Name, b'=') | (State::AfterName, b'=') => State::BeforeValue,
+            (State::BeforeValue, b'"' | b'\'') => {
                 j += 1 + memchr(c, &bytes[j + 1..])?;
+                State::AfterQuoted
             }
-            _ if c.is_ascii_whitespace() => {}
-            b'/' => {}
-            _ => has_attributes = true,
-        }
-        if !c.is_ascii_whitespace() {
-            last = c;
-        }
+            (State::Unquoted, _) if !space => State::Unquoted,
+            (State::BeforeValue, _) if !space => State::Unquoted,
+            (_, _) if space => match state {
+                State::Name | State::AfterName => State::AfterName,
+                State::BeforeValue => State::BeforeValue,
+                _ => State::BeforeName,
+            },
+            (_, b'/') => State::BeforeName,
+            (State::Name, _) => State::Name,
+            // Any other character, `=` and quotes included, starts a name.
+            (_, _) => {
+                has_attributes = true;
+                attribute_start = j;
+                State::Name
+            }
+        };
         j += 1;
     }
     None
@@ -993,6 +1338,67 @@ fn find_end_tag(bytes: &[u8], from: usize, name: &[u8]) -> Option<usize> {
             return Some(at + name.len() + memchr(b'>', &bytes[at + name.len()..])? + 1);
         }
         i = at;
+    }
+    None
+}
+
+/// Index just past the `</script>` that ends a script starting at `from`,
+/// in the tokenizer's states for script data: after `<!--`, a `<script>`
+/// makes the next `</script>` part of the text until `-->`.
+fn find_script_end(bytes: &[u8], from: usize) -> Option<usize> {
+    #[derive(PartialEq)]
+    enum State {
+        Data,
+        Escaped,
+        DoubleEscaped,
+    }
+    let script_tag = |at: usize| {
+        bytes
+            .get(at..at + 6)
+            .is_some_and(|n| n.eq_ignore_ascii_case(b"script"))
+            && bytes
+                .get(at + 6)
+                .is_some_and(|&c| c == b'/' || c == b'>' || c.is_ascii_whitespace())
+    };
+    let mut state = State::Data;
+    let mut dashes = 0;
+    let mut j = from;
+    while j < bytes.len() {
+        let c = bytes[j];
+        if c == b'<' {
+            dashes = 0;
+            let end_tag = bytes.get(j + 1) == Some(&b'/') && script_tag(j + 2);
+            match state {
+                _ if end_tag && state != State::DoubleEscaped => {
+                    return Some(j + 8 + memchr(b'>', &bytes[j + 8..])? + 1);
+                }
+                State::DoubleEscaped if end_tag => {
+                    state = State::Escaped;
+                    j += 8;
+                    continue;
+                }
+                State::Data if bytes[j..].starts_with(b"<!--") => {
+                    state = State::Escaped;
+                    dashes = 2;
+                    j += 4;
+                    continue;
+                }
+                State::Escaped if script_tag(j + 1) => {
+                    state = State::DoubleEscaped;
+                    j += 7;
+                    continue;
+                }
+                _ => {}
+            }
+        } else if c == b'-' && state != State::Data {
+            dashes += 1;
+        } else {
+            if c == b'>' && dashes >= 2 {
+                state = State::Data;
+            }
+            dashes = 0;
+        }
+        j += 1;
     }
     None
 }
@@ -1123,6 +1529,67 @@ mod tests {
                     <p>a<p>b<ul><li>x<li>y</ul><table><tr><td>1<td>2<tr><td>3</table>\
                     <!-- <div> --><svg><path d=\"M0\"/></svg><br>é</body></html>";
         assert!(matches!(limit_open_tags(html), Cow::Borrowed(_)));
+    }
+
+    #[test]
+    fn ordinary_html_with_svg_and_math_is_borrowed_unchanged() {
+        let html = "<p>a<svg><g><style>.a{}</style><foreignObject><div>x</div>\
+                    <style>p>b{}</style></foreignObject><![CDATA[<div>]]></g></svg>\
+                    <math><mi><b>y</b></mi><annotation-xml><svg/></annotation-xml></math>\
+                    <svg><div>z</div><font color=red>w</font></svg></p>";
+        assert!(matches!(limit_open_tags(html), Cow::Borrowed(_)));
+    }
+
+    #[test]
+    fn a_moved_svg_style_keeps_its_text_and_leaves_its_markup() {
+        let html = format!(
+            "<svg><style>.a &gt; .b {{ }}<g>junk</g><![CDATA[.c {{ }}]]></style></svg>{}\
+             <div class=\"x\"><style>.d {{ }}</style></div>",
+            "<div class=\"a\">".repeat(MAX_ATTRIBUTED_DEPTH)
+        );
+        let out = limit_open_tags(&html);
+        assert!(
+            out.starts_with(
+                "<svg><style>.a &gt; .b { }<!----><![CDATA[.c { }]]></style></svg>\
+                 <style>.d { }</style><svg><style><g>junk</g></style></svg>"
+            ),
+            "{}",
+            &out[..200]
+        );
+    }
+
+    #[test]
+    fn tags_are_read_as_the_tokenizer_reads_them() {
+        let tag = |t: &str| scan_tag(t.as_bytes(), 1).expect("tag");
+        let breaks = |t: &str| is_breakout(&t.as_bytes()[1..tag(t).name_end], &tag(t));
+        assert!(breaks("<div>"));
+        assert!(breaks("<font COLOR=red>"));
+        assert!(breaks("<font class=\"color\" size>"));
+        assert!(!breaks("<font class=\"color size\">"));
+        assert!(!breaks("<font data-color='x'/>"));
+        assert!(!breaks("<g>"));
+        // A quote opens a value only right where one starts.
+        assert_eq!(tag("<x =\"><div>\">").end, 6);
+        assert_eq!(tag("<x a==\"><div>\">").end, 8);
+        assert_eq!(tag("<x a = \">\">").end, 11);
+        assert!(tag("<br/>").self_closing);
+        assert!(tag("<g a=\"b\"/>").self_closing);
+        assert!(!tag("<g a=b/>").self_closing);
+        assert!(!tag("<g / >").self_closing);
+        assert!(!tag("<g>").has_attributes);
+        assert!(tag("<g =>").has_attributes);
+    }
+
+    #[test]
+    fn scripts_end_as_the_tokenizer_ends_them() {
+        let end = |s: &str| find_script_end(s.as_bytes(), 0);
+        assert_eq!(end("a</script>b"), Some(10));
+        assert_eq!(end("<!--<script></script>--></script>"), Some(33));
+        assert_eq!(end("<!--<script></script></script>"), Some(30));
+        assert_eq!(end("<!--<script></script>"), None);
+        assert_eq!(end("<!-- </script>"), Some(14));
+        assert_eq!(end("<!--><script></script>"), Some(22));
+        assert_eq!(end("<!--<script>--></script>"), Some(24));
     }
 
     #[test]

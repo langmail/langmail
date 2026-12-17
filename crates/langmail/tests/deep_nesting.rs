@@ -663,3 +663,289 @@ fn style_blocks_after_an_svg_breakout_are_kept() {
         assert!(!out.body.contains("secret"), "{tail}: {:?}", out.body);
     }
 }
+
+#[test]
+fn style_blocks_after_an_svg_breakout_keep_their_order_in_the_cascade() {
+    // The first `<style>` is read as a style sheet after the `<div>` breaks
+    // out of the `<svg>`, and lies outside what the pass drops.
+    let html = format!(
+        "<svg><div><style>.h {{ display: block }}</style></div></svg>\
+         <p class=\"h\">secret</p><p>before</p>\
+         {}<div class=\"x\"><style>.h {{ display: none }}</style></div>",
+        "<div class=\"a\">".repeat(2_500)
+    );
+    let out = run(html);
+    assert!(out.body.contains("before"), "body: {:?}", out.body);
+    assert!(!out.body.contains("secret"), "body: {:?}", out.body);
+}
+
+#[test]
+fn a_style_block_that_starts_the_dropped_part_is_kept() {
+    // The plain `<div>` breaks out of the `<svg>` but is dropped alone, so
+    // the `<style>` after it starts what goes with its content.
+    let html = format!(
+        "<p class=\"h\">secret</p><p>before</p><svg>{}\
+         <div><style>.h {{ display: none }}</style></div>",
+        "<g class=\"a\">".repeat(2_499)
+    );
+    let out = run(html);
+    assert!(out.body.contains("before"), "body: {:?}", out.body);
+    assert!(!out.body.contains("secret"), "body: {:?}", out.body);
+}
+
+#[test]
+fn a_moved_style_block_read_as_markup_takes_no_hiding_element_with_it() {
+    // The `<div>` breaks out of the `<svg>` and hides the text after the
+    // `</style>`, which the parser then ignores.
+    let html = format!(
+        "<p>before</p><svg><style><div class=\"h\"></style><p>secret</p>\
+         {}<div class=\"x\"><style>.h {{ display: none }}</style></div>",
+        "<div class=\"a\">".repeat(2_500)
+    );
+    let out = run(html);
+    assert!(out.body.contains("before"), "body: {:?}", out.body);
+    assert!(!out.body.contains("secret"), "body: {:?}", out.body);
+}
+
+#[test]
+fn many_unterminated_svg_style_blocks_parse_in_linear_time() {
+    let html = format!(
+        "<p>before</p><svg>{}{}<div class=\"x\"><style>.h {{ }}</style></div>",
+        // Copied as overlapping ranges, these would take gigabytes.
+        "<style>".repeat(30_000),
+        "<g class=\"a\">".repeat(2_500)
+    );
+    let started = std::time::Instant::now();
+    let out = run(html);
+    assert!(out.body.contains("before"), "body: {:?}", out.body);
+    let limit = if cfg!(debug_assertions) { 5_000 } else { 500 };
+    assert!(started.elapsed() < std::time::Duration::from_millis(limit));
+}
+
+#[test]
+fn moved_svg_style_blocks_keep_the_rules_their_markup_surrounds() {
+    // In `<svg>`, a `<style>`'s tags are markup and only its text holds
+    // rules; moved to the top, it keeps that text and no tags.
+    let deep_div = "<div class=\"a\">".repeat(2_500);
+    let deep_g = "<g class=\"a\">".repeat(2_500);
+    for html in [
+        // In place, before the nesting.
+        format!(
+            "<p class=\"h\">secret</p><p>before</p>\
+             <svg><style><g></g>.h {{ display: none }}</style></svg>\
+             {deep_div}<div class=\"x\"><style>.y {{ }}</style></div>"
+        ),
+        // Inside the dropped part.
+        format!(
+            "<p class=\"h\">secret</p><p>before</p><svg>{deep_g}\
+             <style><g></g>.h {{ display: none }}</style>"
+        ),
+        // Nested in another block.
+        format!(
+            "<p class=\"h\">secret</p><p>before</p><svg>{deep_g}\
+             <style><style>.h {{ display: none }}</style>"
+        ),
+        // In a CDATA section.
+        format!(
+            "<p class=\"h\">secret</p><p>before</p><svg>{deep_g}\
+             <style><![CDATA[.h {{ display: none }}]]></style>"
+        ),
+    ] {
+        let out = run(html);
+        assert!(out.body.contains("before"), "body: {:?}", out.body);
+        assert!(!out.body.contains("secret"), "body: {:?}", out.body);
+    }
+}
+
+#[test]
+fn an_unterminated_cdata_section_in_a_kept_svg_style_stays_inside_it() {
+    let html = format!(
+        "<p>before</p><svg>{}<style><![CDATA[.x {{ }}</style><p>secret</p>{}",
+        "<g class=\"a\">".repeat(2_500),
+        "<div>".repeat(20_000)
+    );
+    let started = std::time::Instant::now();
+    let out = run(html);
+    assert!(out.body.contains("before"), "body: {:?}", out.body);
+    assert!(!out.body.contains("secret"), "body: {:?}", out.body);
+    let limit = if cfg!(debug_assertions) { 5_000 } else { 500 };
+    assert!(started.elapsed() < std::time::Duration::from_millis(limit));
+}
+
+#[test]
+fn style_blocks_a_kept_svg_style_seems_to_reach_past_are_kept_too() {
+    // The parser ends the SVG `<style>` at `</svg>`; the pass reads on to
+    // the next `</style>`, which belongs to an ordinary block.
+    let html = format!(
+        "<p class=\"h\">secret</p><p>before</p>{}<svg><style>.a {{ }}</svg>{}\
+         <p>hello</p><style>.h {{ display: none }}</style>",
+        "<div class=\"a\">".repeat(2_500),
+        "</div>".repeat(2_500)
+    );
+    let out = run(html);
+    assert!(out.body.contains("before"), "body: {:?}", out.body);
+    assert!(!out.body.contains("secret"), "body: {:?}", out.body);
+}
+
+#[test]
+fn many_unterminated_cdata_sections_in_svg_style_blocks_parse_in_linear_time() {
+    let html = format!(
+        "<p>before</p><svg>{}{}<div class=\"x\"><style>.h {{ }}</style></div>",
+        "<style><![CDATA[>.y { }".repeat(20_000),
+        "<g class=\"a\">".repeat(2_500)
+    );
+    let started = std::time::Instant::now();
+    let out = run(html);
+    assert!(out.body.contains("before"), "body: {:?}", out.body);
+    let limit = if cfg!(debug_assertions) { 5_000 } else { 500 };
+    assert!(started.elapsed() < std::time::Duration::from_millis(limit));
+}
+
+#[test]
+fn text_in_elements_inside_a_kept_svg_style_is_not_read_as_its_rules() {
+    let html = format!(
+        "<p class=\"h\">secret</p><p>before</p><svg>{}\
+         <style>.a {{ }}<g>junk</g>.h {{ display: none }}</style>",
+        "<g class=\"a\">".repeat(2_500)
+    );
+    let out = run(html);
+    assert!(out.body.contains("before"), "body: {:?}", out.body);
+    assert!(!out.body.contains("secret"), "body: {:?}", out.body);
+}
+
+/// A dropped `<style>` after 2,500 levels of nesting with attributes, which
+/// makes the pre-pass move every `<style>` block to the top.
+fn deep_style_after() -> String {
+    format!(
+        "{}<div class=\"x\"><style>.y {{ }}</style></div>",
+        "<div class=\"a\">".repeat(2_500)
+    )
+}
+
+#[test]
+fn a_style_sheet_holding_a_style_tag_moves_whole() {
+    // After the `<div>` breakout, the outer block is one HTML sheet, and the
+    // inner `<style>` tag is CSS text that makes `.h { display: block }`
+    // invalid.
+    let sheet = "<svg><div><style>.h { display: none } <style> .h { display: block }</style>\
+                 </div></svg>";
+    let deep = deep_style_after();
+    for html in [
+        format!("{sheet}<p class=\"h\">secret</p><p>before</p>{deep}"),
+        format!("<p class=\"h\">secret</p><p>before</p>{sheet}{deep}"),
+    ] {
+        let out = run(html);
+        assert!(out.body.contains("before"), "body: {:?}", out.body);
+        assert!(!out.body.contains("secret"), "body: {:?}", out.body);
+    }
+}
+
+#[test]
+fn a_moved_svg_style_takes_no_element_after_its_svg_with_it() {
+    // The parser ends the SVG `<style>` at `</svg>`; the `<div hidden>`
+    // after it hides the text, and the `</style>` is ignored.
+    let html = format!(
+        "<p>before</p><svg><style></svg><div hidden></style><p>secret</p></div>{}",
+        deep_style_after()
+    );
+    let out = run(html);
+    assert!(out.body.contains("before"), "body: {:?}", out.body);
+    assert!(!out.body.contains("secret"), "body: {:?}", out.body);
+}
+
+#[test]
+fn a_style_in_an_svg_integration_point_is_a_style_sheet() {
+    for point in ["foreignObject", "desc", "title"] {
+        let html = format!(
+            "<p class=\"h\">secret</p><p>before</p>\
+             <svg><{point}><style>.h {{ display: none }} <b>.x {{ }}</style></{point}></svg>{}",
+            deep_style_after()
+        );
+        let out = run(html);
+        assert!(out.body.contains("before"), "{point}: {:?}", out.body);
+        assert!(!out.body.contains("secret"), "{point}: {:?}", out.body);
+    }
+}
+
+#[test]
+fn an_svg_style_after_an_integration_point_closes_is_markup() {
+    // The `</foreignObject>` makes the `<svg>` the current node again, so
+    // the second `<style>` is an SVG element: its `<p>` breaks out and shows.
+    let html = format!(
+        "<p>before</p><svg><foreignObject><div></div></foreignObject>\
+         <style><p>shown</p></style></svg>{}",
+        deep_style_after()
+    );
+    let out = run(html);
+    assert!(out.body.contains("before"), "body: {:?}", out.body);
+    assert!(out.body.contains("shown"), "body: {:?}", out.body);
+}
+
+#[test]
+fn an_html_end_tag_closes_an_svg_it_contains() {
+    // `</span>` closes the `<svg>` inside it, so the `<style>` after it is
+    // a style sheet, not SVG markup.
+    let html = format!(
+        "<p class=\"h\">secret</p><p>before</p>\
+         <span><svg><g></span><style>.h {{ display: none }} <i>.x {{ }}</style>{}",
+        deep_style_after()
+    );
+    let out = run(html);
+    assert!(out.body.contains("before"), "body: {:?}", out.body);
+    assert!(!out.body.contains("secret"), "body: {:?}", out.body);
+}
+
+#[test]
+fn markup_inside_a_moved_svg_style_keeps_acting_where_it_was() {
+    for markup in [
+        // Read in body mode, it puts `hidden` on the real `<body>`.
+        "<svg><style>.x { }<foreignObject><body hidden></foreignObject></style></svg>\
+         <p>secret</p>",
+        // The parser reopens the `<b>` around the text after `</span>`.
+        "<span><svg><style><foreignObject><b style=\"display:none\"></span><p>secret</p>",
+    ] {
+        let html = format!("{markup}{}", deep_style_after());
+        let out = run(html);
+        assert!(!out.body.contains("secret"), "{markup}: {:?}", out.body);
+    }
+}
+
+#[test]
+fn style_sheets_after_markup_the_tokenizer_reads_unusually_stay_sheets() {
+    let sheet = "<style>.h { display: none }<b>{}.k { display: none }</style>";
+    for markup in [
+        // The first `</script>` is text: the script ends at the second.
+        "<script><!--<script></script><svg></script>",
+        // `="` starts an attribute name, not a quoted value.
+        "<svg><x =\"><div>\">",
+        // `="` is the unquoted value.
+        "<svg><x a==\"><div>\">",
+    ] {
+        let html = format!(
+            "<p>before</p><p class=\"k\">secret</p>{markup}{sheet}{}",
+            deep_style_after()
+        );
+        let out = run(html);
+        assert!(out.body.contains("before"), "{markup}: {:?}", out.body);
+        assert!(!out.body.contains("secret"), "{markup}: {:?}", out.body);
+    }
+}
+
+#[test]
+fn breakouts_past_the_limit_parse_in_linear_time() {
+    // Each `<div>` ends the `<svg>` before it; dropped alone, it would leave
+    // every `<svg><style>` open and the parser would nest them.
+    let html = format!(
+        "{}{}",
+        "<div>".repeat(2_100),
+        "<svg><g><style>q<div>".repeat(8_000)
+    );
+    let started = std::time::Instant::now();
+    let _ = run(html);
+    let elapsed = started.elapsed();
+    let limit = if cfg!(debug_assertions) { 5_000 } else { 500 };
+    assert!(
+        elapsed < std::time::Duration::from_millis(limit),
+        "took {elapsed:?}"
+    );
+}
