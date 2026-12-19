@@ -102,7 +102,7 @@ pub(crate) struct StyleSheet {
     rules: Vec<Rule>,
     /// Declarations of rules whose selector could not be evaluated.
     pub unevaluated: Vec<Declaration>,
-    quirks_mode: QuirksMode,
+    pub quirks_mode: QuirksMode,
 }
 
 /// Selector parts written for the markup a mail client wraps the email in
