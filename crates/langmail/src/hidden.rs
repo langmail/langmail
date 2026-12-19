@@ -138,9 +138,6 @@ fn hidden_nodes(doc: &Html) -> Vec<NodeId> {
         };
         !value.is_empty() && !matches!(font_size_value(&value), SizeValue::Px(px) if is_tiny(px))
     });
-    // Without a doctype a table does not inherit the font size: it starts
-    // again from the default, as in every browser's quirks mode.
-    let quirks = matches!(sheet.quirks_mode, selectors::context::QuirksMode::Quirks);
     let no_style = Style::default();
     let start = Inherited {
         color: Shade::Unset,
@@ -219,10 +216,6 @@ fn hidden_nodes(doc: &Html) -> Vec<NodeId> {
                     None => match (name == "font").then(|| el.attr("size")).flatten() {
                         Some(size) if !size.trim().is_empty() => Font {
                             px: Some(font_tag_px(size)),
-                            own: true,
-                        },
-                        _ if quirks && name == "table" => Font {
-                            px: Some(DEFAULT_PX),
                             own: true,
                         },
                         _ => Font {
@@ -1340,11 +1333,15 @@ mod tests {
     }
 
     #[test]
-    fn a_table_resets_the_font_size_without_a_doctype() {
-        let table = r#"<div style="font-size:1px"><table><tr><td>quirks</td></tr></table></div>"#;
-        assert!(strip(table).contains("quirks"));
-        let html = format!("<!DOCTYPE html><p>Hi</p>{table}");
-        assert!(!strip(&html).contains("quirks"));
+    fn a_table_under_a_tiny_container_stays_hidden_without_a_doctype() {
+        // Webmail renders the body inside its own standards-mode page, where
+        // the table inherits the size, so quirks mode's reset never applies.
+        for size in ["0", "1px"] {
+            let html = format!(
+                r#"<p>Hi</p><div style="font-size:{size}"><table><tr><td>secret</td></tr></table></div>"#
+            );
+            assert!(!strip(&html).contains("secret"), "{size}");
+        }
     }
 
     #[test]
