@@ -1,8 +1,8 @@
 //! Removes HTML content that a reader of the rendered email cannot see.
 //!
 //! Hidden text is a prompt-injection vector against email agents: a
-//! `font-size:0` or `display:none` block reaches the model although the human
-//! reading the mail never sees it. Inline `style`, HTML attributes and the
+//! `font-size:1px` or `display:none` block reaches the model although the
+//! human reading the mail never sees it. Inline `style`, HTML attributes and the
 //! rules of the email's own `<style>` blocks are considered, combined by the
 //! CSS cascade. A rule that may or may not apply (`stylesheet::Rule`'s
 //! `conditional`), where it would win with another value, makes the property
@@ -36,20 +36,40 @@ struct Inherited {
     /// Under `visibility:hidden` that a descendant shows again with
     /// `visibility:visible`; text is hidden until it does.
     invisible: bool,
-    /// Whether the computed `font-size` is zero. Inherited rather than hiding
-    /// the subtree, because layouts (MJML among them) set `font-size:0` on
+    /// The computed `font-size`. Inherited rather than hiding the subtree,
+    /// because layouts (MJML among them) set `font-size:0` or `1px` on
     /// containers to collapse whitespace and reset it on the text inside.
-    font: FontSize,
+    font: Font,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum FontSize {
-    Visible,
-    /// Zero by the element's own cascaded style.
-    Zero,
-    /// Zero only by inheritance, which a `<style>` rule that could not be
-    /// evaluated may reset.
-    InheritedZero,
+/// A computed font size, as far as hiding goes.
+#[derive(Clone, Copy)]
+struct Font {
+    /// The size in px, or `None` when it cannot be resolved (`vw`, `var()`,
+    /// a malformed value), which never counts as tiny.
+    px: Option<f64>,
+    /// Whether a tiny size comes from the element's own cascaded style or one
+    /// of its own relative sizes, rather than only from inheritance, which a
+    /// `<style>` rule that could not be evaluated may reset.
+    own: bool,
+}
+
+impl Font {
+    fn tiny(self) -> bool {
+        self.px.is_some_and(is_tiny)
+    }
+}
+
+/// Text at or below this size in px is unreadable, so it counts as hidden.
+/// Real fine print is about 8px; senders hide text at 1px.
+const TINY_PX: f64 = 3.0;
+
+/// The browser's default font size in px, which top-level `em` and `%`
+/// sizes and every `rem` count from.
+const DEFAULT_PX: f64 = 16.0;
+
+fn is_tiny(px: f64) -> bool {
+    (0.0..=TINY_PX).contains(&px)
 }
 
 pub(crate) const UNRENDERED: &[&str] =
@@ -63,10 +83,12 @@ const UNCERTAIN: &str = "uncertain";
 /// Returns `html` without the elements and text a reader cannot see.
 ///
 /// Drops, with their whole subtree, elements that carry the `hidden`
-/// attribute or whose style sets `display:none`, `opacity:0`, or a zero
-/// `height`/`max-height` together with `overflow:hidden`, and those with
-/// `visibility:hidden` unless a descendant sets `visibility:visible`. Drops
-/// text whose own or inherited `font-size` is zero, and text whose own or
+/// attribute or whose style sets `display:none`, `opacity:0`, or a
+/// `height`/`max-height` of [`TINY_PX`] or less together with
+/// `overflow:hidden` (a non-zero one only when the element holds text), and
+/// those with `visibility:hidden` unless a descendant sets
+/// `visibility:visible`. Drops text whose computed `font-size` is [`TINY_PX`]
+/// or less, and text whose own or
 /// inherited colour is white when no ancestor sets a background or the
 /// nearest one is white. The style is the cascade of the inline `style`
 /// attribute and the rules of the document's `<style>` blocks.
@@ -109,7 +131,12 @@ fn hidden_nodes(doc: &Html) -> Vec<NodeId> {
         ) && background_shade(&d.value) == Shade::Other
     });
     let unevaluated_font_size = sheet.unevaluated.iter().any(|d| {
-        matches!(d.name.as_str(), "font-size" | "font") && !d.value.is_empty() && !is_zero(&d.value)
+        let value = match d.name.as_str() {
+            "font-size" => d.value.clone(),
+            "font" => font_shorthand_size(&d.value),
+            _ => return false,
+        };
+        !value.is_empty() && !matches!(font_size_value(&value), SizeValue::Px(px) if is_tiny(px))
     });
     let no_style = Style::default();
     let start = Inherited {
@@ -117,7 +144,10 @@ fn hidden_nodes(doc: &Html) -> Vec<NodeId> {
         background: Shade::Unset,
         unrendered: false,
         invisible: false,
-        font: FontSize::Visible,
+        font: Font {
+            px: Some(DEFAULT_PX),
+            own: false,
+        },
     };
     let mut stack: Vec<(NodeId, Inherited)> = doc
         .tree
@@ -140,6 +170,7 @@ fn hidden_nodes(doc: &Html) -> Vec<NodeId> {
                 if !UNRENDERED.contains(&name)
                     && (el.attr("hidden").is_some()
                         || style.hides(name)
+                        || (style.clips_to_tiny(name) && holds_text(node))
                         || (visibility_hidden && !shows_again.contains(&id)))
                 {
                     hidden.push(id);
@@ -179,19 +210,19 @@ fn hidden_nodes(doc: &Html) -> Vec<NodeId> {
                 if let Some(background) = background {
                     next.background = background;
                 }
-                next.font = match self_font_size(style) {
-                    Some(true) => FontSize::Zero,
-                    Some(false) => FontSize::Visible,
+                next.font = match style.font_size.as_deref() {
+                    Some(value) => state.font.with(font_size_value(value)),
                     // `<font size>` maps to an absolute font size.
-                    None if name == "font"
-                        && el.attr("size").is_some_and(|v| !v.trim().is_empty()) =>
-                    {
-                        FontSize::Visible
-                    }
-                    // A relative size stays as zero as its parent.
-                    None if style.font_size.is_some() => state.font,
-                    None if state.font == FontSize::Zero => FontSize::InheritedZero,
-                    None => state.font,
+                    None => match (name == "font").then(|| el.attr("size")).flatten() {
+                        Some(size) if !size.trim().is_empty() => Font {
+                            px: Some(font_tag_px(size)),
+                            own: true,
+                        },
+                        _ => Font {
+                            own: false,
+                            ..state.font
+                        },
+                    },
                 };
                 if UNRENDERED.contains(&name) {
                     next.unrendered = true;
@@ -207,15 +238,11 @@ fn hidden_nodes(doc: &Html) -> Vec<NodeId> {
                         Shade::Unset => !dark_unevaluated_background,
                         Shade::Other => false,
                     };
-                // Likewise an inherited zero size, when such a rule sets a
+                // Likewise an inherited tiny size, when such a rule sets a
                 // font size.
-                let zero_font = match state.font {
-                    FontSize::Zero => true,
-                    FontSize::InheritedZero => !unevaluated_font_size,
-                    FontSize::Visible => false,
-                };
+                let tiny_font = state.font.tiny() && (state.font.own || !unevaluated_font_size);
                 if !state.unrendered
-                    && (white_on_white || zero_font || state.invisible)
+                    && (white_on_white || tiny_font || state.invisible)
                     && !text.trim().is_empty()
                 {
                     hidden.push(id);
@@ -412,18 +439,26 @@ impl Cascade {
     }
 }
 
-/// The size a `font` shorthand sets, as far as hiding goes: zero when any
-/// size in it is zero (`font:0/0 a`), the CSS-wide keyword it is, or else a
-/// visible size.
+/// The size a `font` shorthand sets, as far as hiding goes: its first token
+/// (before any `/line-height`) that is a length with a unit, a percentage, a
+/// zero or a size keyword (`font:0/0 a`, `font:bold 1px Arial`), the
+/// CSS-wide keyword it is, or else a visible size.
 fn font_shorthand_size(value: &str) -> String {
     let value = value.trim();
     if matches!(value, "inherit" | "unset" | "revert" | "revert-layer") {
         return value.to_string();
     }
-    let zero = value
+    value
         .split_whitespace()
-        .any(|t| is_zero(t.split('/').next().unwrap_or("")));
-    if zero { "0" } else { "medium" }.to_string()
+        .map(|t| t.split('/').next().unwrap_or(""))
+        .find(|t| {
+            size_keyword(t).is_some()
+                || matches!(*t, "larger" | "smaller")
+                || is_zero(t)
+                || matches!(number_and_unit(t), Some((_, unit)) if !unit.is_empty())
+        })
+        .unwrap_or("medium")
+        .to_string()
 }
 
 /// The cascaded declarations that matter for visibility.
@@ -449,11 +484,68 @@ impl Style {
         let zero = |v: &Option<String>| v.as_deref().is_some_and(is_zero);
         is(&self.display, "none")
             || zero(&self.opacity)
-            // Table cells and rows grow to fit their content whatever their height.
-            || (!matches!(element, "td" | "th" | "tr")
-                && (zero(&self.height) || zero(&self.max_height))
-                && is(&self.overflow, "hidden"))
+            || (clips(element, self) && (zero(&self.height) || zero(&self.max_height)))
     }
+
+    /// Whether `height`/`max-height` with `overflow:hidden` clip the element
+    /// to [`TINY_PX`] or less. Unlike a zero height this hides it only when it
+    /// holds text, so a 1px divider or spacer keeps its place, and never a
+    /// table or inline box, whose height does not clip: builders set
+    /// `height:1px` on tables so that `height:100%` cells resolve.
+    fn clips_to_tiny(&self, element: &str) -> bool {
+        let tiny = |v: &Option<String>| {
+            v.as_deref()
+                .is_some_and(|v| matches!(length(v), SizeValue::Px(px) if is_tiny(px)))
+        };
+        let box_clips = match self.display.as_deref() {
+            Some(display) => {
+                !(display.starts_with("table")
+                    || matches!(display, "inline" | "contents" | UNCERTAIN))
+            }
+            None => !matches!(
+                element,
+                "table"
+                    | "thead"
+                    | "tbody"
+                    | "tfoot"
+                    | "caption"
+                    | "colgroup"
+                    | "col"
+                    | "span"
+                    | "a"
+                    | "b"
+                    | "i"
+                    | "u"
+                    | "s"
+                    | "em"
+                    | "strong"
+                    | "font"
+                    | "small"
+                    | "big"
+                    | "sub"
+                    | "sup"
+                    | "code"
+                    | "label"
+                    | "abbr"
+                    | "cite"
+                    | "mark"
+                    | "q"
+            ),
+        };
+        box_clips && clips(element, self) && (tiny(&self.height) || tiny(&self.max_height))
+    }
+}
+
+/// Whether `overflow:hidden` can clip the element to its height. Table cells
+/// and rows grow to fit their content whatever their height.
+fn clips(element: &str, style: &Style) -> bool {
+    !matches!(element, "td" | "th" | "tr") && style.overflow.as_deref() == Some("hidden")
+}
+
+/// Whether any text under the node is more than whitespace.
+fn holds_text(node: ego_tree::NodeRef<'_, Node>) -> bool {
+    node.descendants()
+        .any(|n| n.value().as_text().is_some_and(|t| !t.trim().is_empty()))
 }
 
 fn hides_visibility(value: &str) -> bool {
@@ -466,34 +558,169 @@ fn shows_visibility(value: &str) -> bool {
     matches!(value, "visible" | "initial" | UNCERTAIN)
 }
 
-/// Whether the element's own `font-size` makes its text zero-sized
-/// (`Some(true)`), resets it to a visible size (`Some(false)`), or keeps the
-/// parent's state (`None`). A size relative to the parent (`em`, `%`,
-/// `larger`, …) keeps it, since it is still zero under a zero-sized parent;
-/// so does a function such as `calc()` whose lengths are all relative or
-/// zero. Other values count as visible, so a malformed one never hides text.
-fn self_font_size(style: &Style) -> Option<bool> {
-    let value = style.font_size.as_deref()?;
-    if is_zero(value) {
-        return Some(true);
+/// What a `font-size`, or a length such as a `height`, resolves to.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum SizeValue {
+    /// An absolute size in px.
+    Px(f64),
+    /// A factor of the parent's font size (`em`, `%`, `inherit`, …).
+    Scale(f64),
+    /// A function such as `calc(1em + 0px)` whose lengths are all relative
+    /// or zero: as tiny as a tiny parent, unknown otherwise.
+    RelativeFunction,
+    /// A size that cannot be resolved; it never hides text.
+    Unknown,
+}
+
+impl Font {
+    /// The computed size of a child whose own `font-size` is `value`.
+    fn with(self, value: SizeValue) -> Font {
+        // A relative size keeps where a tiny parent's size came from, and is
+        // the element's own when it alone makes the text tiny.
+        let own = if self.tiny() { self.own } else { true };
+        match value {
+            SizeValue::Px(px) => Font {
+                px: Some(px),
+                own: true,
+            },
+            SizeValue::Scale(factor) => Font {
+                px: self.px.map(|px| px * factor).filter(|px| px.is_finite()),
+                own,
+            },
+            SizeValue::RelativeFunction if self.tiny() => self,
+            SizeValue::RelativeFunction | SizeValue::Unknown => Font {
+                px: None,
+                own: true,
+            },
+        }
     }
-    let relative = [
-        "inherit",
-        "unset",
-        "revert",
-        "revert-layer",
-        "larger",
-        "smaller",
-        "",
-    ]
-    .contains(&value)
-        || (value.contains('(') && !value.contains("var(") && function_is_relative(value))
-        || (!value.contains('(')
-            && (value.ends_with('%')
-                || (value.ends_with("em") && !value.ends_with("rem"))
-                || value.ends_with("ex")
-                || value.ends_with("ch")));
-    (!relative).then_some(false)
+}
+
+/// A cascaded `font-size` value. Absolute keywords and units resolve to px
+/// (1pt is 4/3 px, `rem` counts from [`DEFAULT_PX`]), `em`, `%`, `ex`, `ch`,
+/// `larger`, `smaller` and the keywords that inherit scale the parent's size,
+/// and anything else, including negative and malformed values, `vw` and
+/// `var()`, is unknown, so it never hides text.
+fn font_size_value(value: &str) -> SizeValue {
+    match value {
+        "inherit" | "unset" | "revert" | "revert-layer" | "" => return SizeValue::Scale(1.0),
+        "larger" => return SizeValue::Scale(1.2),
+        "smaller" => return SizeValue::Scale(1.0 / 1.2),
+        "initial" => return SizeValue::Px(DEFAULT_PX),
+        _ => {}
+    }
+    if let Some(px) = size_keyword(value) {
+        return SizeValue::Px(px);
+    }
+    if value.contains('(') {
+        return if !value.contains("var(") && function_is_relative(value) {
+            SizeValue::RelativeFunction
+        } else {
+            SizeValue::Unknown
+        };
+    }
+    length(value)
+}
+
+/// The px of an absolute font size keyword.
+fn size_keyword(value: &str) -> Option<f64> {
+    Some(match value {
+        "xx-small" => 9.0,
+        "x-small" => 10.0,
+        "small" => 13.0,
+        "medium" => 16.0,
+        "large" => 18.0,
+        "x-large" => 24.0,
+        "xx-large" => 32.0,
+        "xxx-large" => 48.0,
+        _ => return None,
+    })
+}
+
+/// A CSS length: px for absolute units (and any zero), a factor of the
+/// parent's font size for `em`, `%`, `ex` and `ch`, or unknown for other
+/// units, negative, non-finite and malformed values.
+fn length(value: &str) -> SizeValue {
+    if is_zero(value) {
+        return SizeValue::Px(0.0);
+    }
+    let Some((n, unit)) = number_and_unit(value) else {
+        return SizeValue::Unknown;
+    };
+    if !n.is_finite() || n < 0.0 {
+        return SizeValue::Unknown;
+    }
+    let px = |per_unit: f64| {
+        let px = n * per_unit;
+        if px.is_finite() {
+            SizeValue::Px(px)
+        } else {
+            SizeValue::Unknown
+        }
+    };
+    match unit {
+        "px" => px(1.0),
+        "pt" => px(4.0 / 3.0),
+        "pc" => px(16.0),
+        "in" => px(96.0),
+        "cm" => px(96.0 / 2.54),
+        "mm" => px(96.0 / 25.4),
+        "q" => px(96.0 / 101.6),
+        "rem" => px(DEFAULT_PX),
+        "em" => SizeValue::Scale(n),
+        "%" => SizeValue::Scale(n / 100.0),
+        // About half an `em` in most fonts.
+        "ex" | "ch" => SizeValue::Scale(n / 2.0),
+        _ => SizeValue::Unknown,
+    }
+}
+
+/// Splits a CSS dimension such as `2pt`, `1.5e1px` or `10%` into its number
+/// and unit. `None` when it does not start with a number or the unit has
+/// other characters than letters and `%`.
+fn number_and_unit(value: &str) -> Option<(f64, &str)> {
+    let bytes = value.as_bytes();
+    let digits = |mut i: usize| {
+        while bytes.get(i).is_some_and(u8::is_ascii_digit) {
+            i += 1;
+        }
+        i
+    };
+    let mut end = usize::from(matches!(bytes.first(), Some(b'+' | b'-')));
+    end = digits(end);
+    if bytes.get(end) == Some(&b'.') {
+        end = digits(end + 1);
+    }
+    // An exponent needs digits, so `1em` keeps its unit.
+    if matches!(bytes.get(end), Some(b'e' | b'E')) {
+        let sign = usize::from(matches!(bytes.get(end + 1), Some(b'+' | b'-')));
+        if bytes.get(end + 1 + sign).is_some_and(u8::is_ascii_digit) {
+            end = digits(end + 1 + sign);
+        }
+    }
+    // Every byte before `end` is ASCII, so it is a char boundary.
+    let (number, unit) = value.split_at(end);
+    let number = number.parse::<f64>().ok()?;
+    unit.chars()
+        .all(|c| c.is_ascii_alphabetic() || c == '%')
+        .then_some((number, unit))
+}
+
+/// The px of a `<font size>` attribute: 1 to 7, or `+n`/`-n` from 3.
+/// Anything else is the default size.
+fn font_tag_px(size: &str) -> f64 {
+    const PX: [f64; 7] = [10.0, 13.0, 16.0, 18.0, 24.0, 32.0, 48.0];
+    let size = size.trim();
+    let Ok(n) = size.parse::<i64>() else {
+        return DEFAULT_PX;
+    };
+    let n = if size.starts_with(['+', '-']) {
+        n.saturating_add(3)
+    } else {
+        n
+    };
+    // Clamped to 1..=7, so the index is in bounds.
+    PX[usize::try_from(n.clamp(1, 7) - 1).unwrap_or(2)]
 }
 
 /// Whether every non-zero length in a function value such as
@@ -1047,6 +1274,164 @@ mod tests {
             "{:?}",
             start.elapsed()
         );
+    }
+
+    #[test]
+    fn tiny_font_sizes_drop_the_text() {
+        for size in [
+            "1px", "2px", "3px", "2pt", "0.1em", "10%", "0.03in", "1.5e0px", "2PX",
+        ] {
+            let inline = strip(&format!(
+                r#"<p>Hi</p><div style="font-size:{size};line-height:1px">secret</div>"#
+            ));
+            assert!(!inline.contains("secret"), "{size}: {inline}");
+            assert!(inline.contains("Hi"), "{size}: {inline}");
+            let rule = strip(&format!(
+                r#"<style>.t{{font-size:{size}}}</style><p>Hi</p><div class="t">secret</div>"#
+            ));
+            assert!(!rule.contains("secret"), "{size}: {rule}");
+        }
+        for style in ["font:1px Arial", "font:bold 2px/1px Arial"] {
+            let out = strip(&format!(r#"<p>Hi</p><p style="{style}">secret</p>"#));
+            assert!(!out.contains("secret"), "{style}: {out}");
+        }
+    }
+
+    #[test]
+    fn small_but_readable_font_sizes_stay() {
+        for size in [
+            "4px", "8px", "6pt", "0.25em", "xx-small", "small", "smaller", "initial",
+        ] {
+            let out = strip(&format!(r#"<p style="font-size:{size}">visible</p>"#));
+            assert!(out.contains("visible"), "{size}: {out}");
+        }
+    }
+
+    #[test]
+    fn font_size_under_a_tiny_parent_is_computed() {
+        for child in [
+            r#"<span style="font-size:14px">visible</span>"#,
+            r#"<span style="font-size:1rem">visible</span>"#,
+            r#"<span style="font-size:small">visible</span>"#,
+            r#"<font size="1">visible</font>"#,
+            r#"<font size="-9">visible</font>"#,
+            r#"<font size="+99999999999999999999">visible</font>"#,
+            r#"<span style="font-size:14em">visible</span>"#,
+        ] {
+            let html = format!(r#"<div style="font-size:1px">{child}</div>"#);
+            assert!(strip(&html).contains("visible"), "{child}");
+        }
+        for child in [
+            r#"<span style="font-size:200%">secret</span>"#,
+            r#"<span style="font-size:calc(1em + 0px)">secret</span>"#,
+            r#"<span style="font-size:inherit">secret</span>"#,
+            r#"<p>secret</p>"#,
+        ] {
+            let html = format!(r#"<p>Hi</p><div style="font-size:1px">{child}</div>"#);
+            assert!(!strip(&html).contains("secret"), "{child}");
+        }
+    }
+
+    #[test]
+    fn a_table_under_a_tiny_container_stays_hidden_without_a_doctype() {
+        // Webmail renders the body inside its own standards-mode page, where
+        // the table inherits the size, so quirks mode's reset never applies.
+        for size in ["0", "1px"] {
+            let html = format!(
+                r#"<p>Hi</p><div style="font-size:{size}"><table><tr><td>secret</td></tr></table></div>"#
+            );
+            assert!(!strip(&html).contains("secret"), "{size}");
+        }
+    }
+
+    #[test]
+    fn unresolvable_font_sizes_never_hide() {
+        for size in [
+            "1vw",
+            "var(--fs)",
+            "px",
+            "-2px",
+            "1e999px",
+            "1e",
+            "calc(1px)",
+            "1 px",
+            "abc",
+        ] {
+            let out = strip(&format!(r#"<p style="font-size:{size}">visible</p>"#));
+            assert!(out.contains("visible"), "{size}: {out}");
+            let nested = format!(
+                r#"<div style="font-size:1e300px"><p style="font-size:1e300em">visible</p></div><div style="font-size:{size}"><p style="font-size:0.01em">visible</p></div>"#
+            );
+            assert!(strip(&nested).contains("visible"), "{size}: {nested}");
+        }
+    }
+
+    #[test]
+    fn inherited_tiny_font_size_stays_when_an_unevaluated_rule_sets_a_font_size() {
+        let html = r#"<style>.col:hover p { font-size:16px }</style><div style="font-size:1px"><div class="col"><p>visible</p></div></div>"#;
+        assert!(strip(html).contains("visible"));
+        // Its own tiny size, or a rule that only sets another tiny size, still hides.
+        for css in [".x:hover{font-size:16px}", ".x:hover{font:1px a}"] {
+            let html =
+                format!(r#"<style>{css}</style><p>Hi</p><p style="font-size:1px">secret</p>"#);
+            assert!(!strip(&html).contains("secret"), "{css}");
+        }
+        let html = r#"<style>.x:hover{font:0/0 a}</style><p>Hi</p><div style="font-size:1px"><p>secret</p></div>"#;
+        assert!(!strip(html).contains("secret"));
+    }
+
+    #[test]
+    fn tiny_clipped_height_hides_text() {
+        for style in [
+            "height:1px;overflow:hidden",
+            "max-height:3px;overflow:hidden",
+            "max-height:2pt;overflow:hidden",
+            "display:block;height:1px;overflow:hidden",
+            "display:inline-block;height:1px;overflow:hidden",
+        ] {
+            let out = strip(&format!(r#"<p>Hi</p><div style="{style}">secret</div>"#));
+            assert!(!out.contains("secret"), "{style}: {out}");
+        }
+        for html in [
+            r#"<div style="height:4px;overflow:hidden">visible</div>"#,
+            r#"<div style="height:0.1em;overflow:hidden">visible</div>"#,
+            r#"<div style="height:1%;overflow:hidden">visible</div>"#,
+            r#"<div style="height:-1px;overflow:hidden">visible</div>"#,
+            r#"<div style="height:1px">visible</div>"#,
+            r#"<table><tr><td style="height:1px;overflow:hidden">visible</td></tr></table>"#,
+            r#"<table style="height:1px;border-radius:8px;overflow:hidden"><tr><td>visible</td></tr></table>"#,
+            r#"<table><tbody style="height:1px;overflow:hidden"><tr><td>visible</td></tr></tbody></table>"#,
+            r#"<div style="display:table-cell;height:1px;overflow:hidden">visible</div>"#,
+            r#"<div style="display:inline;height:1px;overflow:hidden">visible</div>"#,
+            r#"<span style="height:1px;overflow:hidden">visible</span>"#,
+        ] {
+            assert!(strip(html).contains("visible"), "{html}");
+        }
+    }
+
+    #[test]
+    fn tiny_spacers_change_nothing() {
+        for spacer in [
+            r#"<table><tr><td style="font-size:1px;line-height:1px;border-top:1px solid #e0e0e0">&nbsp;</td></tr></table>"#,
+            r#"<div style="height:1px;overflow:hidden;font-size:1px">&nbsp;</div>"#,
+        ] {
+            let html = format!("<p>Hello</p>{spacer}<p>world</p>");
+            assert_eq!(strip_hidden(&html), html, "{spacer}");
+        }
+    }
+
+    #[test]
+    fn length_values() {
+        assert_eq!(length("2pt"), SizeValue::Px(8.0 / 3.0));
+        assert_eq!(length("1.5e1px"), SizeValue::Px(15.0));
+        assert_eq!(length("1em"), SizeValue::Scale(1.0));
+        assert_eq!(length("50%"), SizeValue::Scale(0.5));
+        assert_eq!(length("0vw"), SizeValue::Px(0.0));
+        for v in [
+            "", "px", "-2px", "1e999px", "1vw", "1.2.3px", "1px2", "１px", "e1px",
+        ] {
+            assert_eq!(length(v), SizeValue::Unknown, "{v}");
+        }
     }
 
     #[test]

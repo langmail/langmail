@@ -42,6 +42,12 @@ Content-Transfer-Encoding: 8bit
 <p style="font-size:0em">HIDDEN-FONT-SIZE-EM</p>
 <p style="font-size:0%">HIDDEN-FONT-SIZE-PERCENT</p>
 <div style="font-size:0"><span style="font-size:1em">HIDDEN-FONT-SIZE-RELATIVE</span></div>
+<div style="font-size:1px;line-height:1px">HIDDEN-FONT-SIZE-1PX</div>
+<p style="font-size:2pt">HIDDEN-FONT-SIZE-2PT</p>
+<p style="font-size:0.1em">HIDDEN-FONT-SIZE-TINY-EM</p>
+<div style="height:1px;overflow:hidden">HIDDEN-TINY-HEIGHT</div>
+<div style="font-size:1px"><span style="font-size:14px">Text reset inside a tiny container stays.</span></div>
+<table role="presentation" width="100%"><tr><td style="font-size:1px;line-height:1px;border-top:1px solid #e0e0e0">&nbsp;</td></tr></table>
 <p style="display:">Malformed display stays visible.</p>
 <p style="font-size:abc">Malformed font size stays visible.</p>
 <p aria-hidden="true">Decorative text stays visible.</p>
