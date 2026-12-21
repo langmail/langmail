@@ -1,6 +1,11 @@
 # Changelog
 
 All notable changes to this project will be automatically documented in this file.
+## [1.0.1] - 2026-12-21
+
+### Bug Fixes
+
+- Drop text at a font size or clipped height of 3px or less (#170)([2117f00](https://github.com/langmail/langmail/commit/2117f000aa329a8631628b05d57a6878869e2b3e))
 ## [1.0.0] - 2026-12-17
 
 ### Bug Fixes
