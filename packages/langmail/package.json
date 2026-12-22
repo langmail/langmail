@@ -53,6 +53,6 @@
 		"test": "node --test"
 	},
 	"devDependencies": {
-		"@napi-rs/cli": "^3.6.2"
+		"@napi-rs/cli": "^3.12.0"
 	}
 }
