@@ -209,6 +209,13 @@ class ProcessedEmail:
     raw_body_length: int                # Before cleaning
     clean_body_length: int              # After cleaning
     primary_cta: CallToAction | None    # Primary CTA from HTML emails
+    thread_messages: list[ThreadMessage]  # Earlier messages the reply quotes, oldest first
+    is_newsletter: bool                 # Newsletter or bulk marketing mail
+
+class ThreadMessage:
+    sender: str                         # "Bob <bob@example.com>"
+    timestamp: str | None               # ISO 8601, if the attribution has one
+    body: str                           # Cleaned, without nested quotes
 
 class CallToAction:
     url: str                            # Action URL
