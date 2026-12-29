@@ -1,8 +1,8 @@
 {
   "private": true,
   "devDependencies": {
-    "@commitlint/cli": "^20",
-    "@commitlint/config-conventional": "^20",
+    "@commitlint/cli": "^21",
+    "@commitlint/config-conventional": "^21",
     "lefthook": "^2"
   },
   "scripts": {
