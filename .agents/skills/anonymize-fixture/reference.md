@@ -13,7 +13,7 @@ Use these canonical placeholders consistently:
 | Person's last name | `Mustermann` |
 | Full name | `Max Mustermann` |
 | Organization name | Pick a generic name like `ACME Corp` or use `Example <Type>` (e.g. `Example Events`) — keep it recognizable as a business |
-| Brand/product name in URLs | Use `example-<brand>.com` (e.g. `example-venue.com`) to keep URLs structurally distinct |
+| Brand/product name in URLs | Use `<brand>.example` (e.g. `venue.example`) to keep URLs structurally distinct |
 | Profile image URL | `https://example.com/profile.jpg` |
 | Generic URL | `https://example.com/` |
 | Tracking pixel URL | `https://example.com/tracking.gif` |
@@ -83,11 +83,11 @@ Replace these with appropriate `example.com` variants:
 - **Google review**: `g.page/*`
 - **Meetup**: `meetup.com/*`
 - **Monday.com**: `monday.com/*`
-- **Any other third-party URL** that isn't a standard namespace (like `w3.org`) or already an `example*.com` domain
+- **Any other third-party URL** that isn't a standard namespace (like `w3.org`) or already a reserved domain (see below)
 
 ### URLs to preserve
 
-- `example.com`, `example-*.com` (already anonymized)
+- RFC 2606 reserved domains: `example.com`, `example.org`, `example.net` and any `*.example` (already anonymized)
 - `w3.org` (XML namespaces, standards — structural, not PII)
 - `schemas.microsoft.com` and similar standards URIs
 - `mailto:` links (anonymize the email address inside, keep the `mailto:` scheme)
@@ -133,9 +133,9 @@ Base64-encoded parts should generally be left alone unless you can decode, anony
 ## Verification Checklist
 
 After anonymizing, scan the output for:
-- [ ] Real email domains (anything not `example*.com`)
+- [ ] Real email domains (anything not RFC 2606 reserved)
 - [ ] Real person names (check From/To originals against body)
-- [ ] Third-party URLs (anything not `example*.com`, `w3.org`, or standard schemas)
+- [ ] Third-party URLs (anything not RFC 2606 reserved, `w3.org`, or standard schemas)
 - [ ] IP addresses that aren't `192.0.2.1` or well-known
 - [ ] Phone numbers
 - [ ] Physical addresses
