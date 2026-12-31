@@ -2,8 +2,8 @@ Delivered-To: test@example.com
 MIME-Version: 1.0
 References: <CAGL60Vv0pPdxw_f3ZoHKbgC2CW9S_exwtUXuJQPwV6mBXoAJLw@mail.gmail.com>  <CAJ3cdqOKzu=oYFW0ojywi6cmQcNaUu2m-zBXMz-OoL3W1A+ROQ@mail.gmail.com> <CAGL60Vu1gjbGB1LEf9sCmQvGT8EAq_e4a-pMpN7P2TGNBUNSmw@mail.gmail.com>
 In-Reply-To: <CAGL60Vu1gjbGB1LEf9sCmQvGT8EAq_e4a-pMpN7P2TGNBUNSmw@mail.gmail.com>
-Sender: staff@example-venue.com
-X-Google-Sender-Delegation: staff@example-venue.com; h=REDACTED
+Sender: staff@venue.example
+X-Google-Sender-Delegation: staff@venue.example; h=REDACTED
 From: Max Mustermann <noreply@example.com>
 Date: Mon, 2 Mar 2026 16:41:22 +0100
 Message-ID: <test-message-id@example.com>
@@ -39,26 +39,26 @@ Team VENUE1 Events: +49 89 1234567 00 | test@example.com
 Venue1 GmbH
 
 Musterstrasse 42, D-80331 M=C3=BCnchen (Germany)
-example-venue.com <https://www.example-venue.com/>  |  LinkedIn
+venue.example <https://www.venue.example/>  |  LinkedIn
 <https://example.com/>  |  meetup
 <https://example.com/meetup>  |  Wegbeschreibung
-<https://www.example-venue.com/das-venue1/anfahrt/>
+<https://www.venue.example/das-venue1/anfahrt/>
 
 =F0=9F=9A=80 *Startup oder Scaleup B=C3=BCro *& *Unterst=C3=BCtzung* gesuch=
 t? Searching for a
 new home for your startup or scaleup? *Apply* for an startup office
-<https://www.example-venue.com/startup-center-muenchen/> at VENUE1!
+<https://www.venue.example/startup-center-muenchen/> at VENUE1!
 =F0=9F=9B=8C Max *Coliving* - DAS Softlanding Paket in M=C3=BCnchen! Max *C=
 oliving*
-<https://www.example-venue.com/coliving/> - THE soft landing package in Munich!
+<https://www.venue.example/coliving/> - THE soft landing package in Munich!
 *=F0=9F=92=BC Der *angesagteste* Coworking* Space in M=C3=BCnchen? Tired of=
  working from
 home? Join our* Coworking
-<https://www.example-venue.com/coworking-muenchen-venue1/> *community!
+<https://www.venue.example/coworking-muenchen-venue1/> *community!
 *=F0=9F=8D=B8 Coole Events *aus dem Bereich Startups, Tech? Meet me at =
 one =
 of our *Mustermann
-<https://www.example-venue.com/events-at-venue1/>* at VENUE1!
+<https://www.venue.example/events-at-venue1/>* at VENUE1!
 =F0=9F=92=A1 Wir lieben *Feedback*! We are always happy to receive your ide=
 as
 & feedback
@@ -77,8 +77,8 @@ Im Rahmen unserer Gesch=C3=A4ftst=C3=A4tigkeit verarbeiten wir personenbezo=
 gene
 Daten.
 Informationen dazu und zu Ihren Rechten finden Sie unter
-example-venue.com/datenschutzerklaerung
-<https://www.example-venue.com/datenschutzerklaerung/>
+venue.example/datenschutzerklaerung
+<https://www.venue.example/datenschutzerklaerung/>
 
 Gef=C3=B6rdert durch:
 
@@ -129,26 +129,26 @@ tet
 >> Venue1 GmbH
 >>
 >> Musterstrasse 42, D-80331 M=C3=BCnchen (Germany)
->> example-venue.com <https://www.example-venue.com/>  |  LinkedIn
+>> venue.example <https://www.venue.example/>  |  LinkedIn
 >> <https://example.com/>  |  meetup
 >> <https://example.com/meetup>  |  Wegbeschreibung
->> <https://www.example-venue.com/das-venue1/anfahrt/>
+>> <https://www.venue.example/das-venue1/anfahrt/>
 >>
 >> =F0=9F=9A=80 *Startup oder Scaleup B=C3=BCro *& *Unterst=C3=BCtzung* ges=
 ucht? Searching for
 >> a new home for your startup or scaleup? *Apply* for an startup office
->> <https://www.example-venue.com/startup-center-muenchen/> at VENUE1!
+>> <https://www.venue.example/startup-center-muenchen/> at VENUE1!
 >> =F0=9F=9B=8C Max *Coliving* - DAS Softlanding Paket in M=C3=BCnchen! Max=
  *Coliving*
->> <https://www.example-venue.com/coliving/> - THE soft landing package in Munich!
+>> <https://www.venue.example/coliving/> - THE soft landing package in Munich!
 >> *=F0=9F=92=BC Der *angesagteste* Coworking* Space in M=C3=BCnchen? Tired=
  of working
 >> from home? Join our* Coworking
->> <https://www.example-venue.com/coworking-muenchen-venue1/> *community!
+>> <https://www.venue.example/coworking-muenchen-venue1/> *community!
 >> *=F0=9F=8D=B8 Coole Events *aus dem Bereich Startups, Tech? Meet me =
 at o=
 ne of our *Mustermann
->> <https://www.example-venue.com/events-at-venue1/>* at VENUE1!
+>> <https://www.venue.example/events-at-venue1/>* at VENUE1!
 >> =F0=9F=92=A1 Wir lieben *Feedback*! We are always happy to receive your =
 ideas
 >> & feedback
@@ -167,8 +167,8 @@ ideas
 ezogene
 >> Daten.
 >> Informationen dazu und zu Ihren Rechten finden Sie unter
->> example-venue.com/datenschutzerklaerung
->> <https://www.example-venue.com/datenschutzerklaerung/>
+>> venue.example/datenschutzerklaerung
+>> <https://www.venue.example/datenschutzerklaerung/>
 >>
 >> Gef=C3=B6rdert durch:
 >>
@@ -196,7 +196,7 @@ Personen
 >>> Max
 >>> ---
 >>> Example App
->>> https://example-app.com/
+>>> https://app.example/
 >>>
 >>
 
@@ -245,15 +245,16 @@ rap">Venue1 GmbH</span></p><p dir=3D"ltr" style=3D"line-height:1.38;m=
 argin-top:0pt;margin-bottom:0pt"><span style=3D"color:rgb(0,0,0);font-famil=
 y:Helvetica;font-size:12px">Musterstrasse 42, D-80331 M=C3=BCnchen (Ge=
 rmany)</span></p><div style=3D"font-family:Helvetica;font-size:12px"><a hre=
-f=3D"https://www.example-venue.com/" style=3D"color:rgb(17,85,204)" target=3D"_blan=
-k"><font color=3D"#0b5394">example-venue.com</font></a>=C2=A0<font color=3D"#000000=
+f=3D"https://www.venue.example/" style=3D"color:rgb(17,85,204)" target=3D"_blan=
+k"><font color=3D"#0b5394">venue.example</font></a>=C2=A0<font color=3D"#000000=
 ">=C2=A0</font><font color=3D"#000000">|=C2=A0=C2=A0<a href=3D"https://exam=
 ple.com/" style=3D"color:rgb(17,85,204)" target=3D"_blank=
 ">LinkedIn</a>=C2=A0=C2=A0</font><span style=3D"color:rgb(11,83,148)">|=C2=
 =A0=C2=A0</span><a href=3D"https://example.com/meetup" style=
 =3D"color:rgb(17,85,204)" target=3D"_blank">meetup</a>=C2=A0=C2=A0<span sty=
-le=3D"color:rgb(11,83,148)">|=C2=A0=C2=A0</span><a href=3D"https://www.Max.=
-com/das-venue1/anfahrt/" style=3D"color:rgb(17,85,204)" target=3D"_blank">=
+le=3D"color:rgb(11,83,148)">|=C2=A0=C2=A0</span><a href=3D"https://www.=
+venue.example/das-venue1/anfahrt/" style=3D"color:rgb(17,85,204)" target=3D=
+"_blank">=
 <font color=3D"#0b5394">Wegbeschreibung</font></a></div></div><div style=3D=
 "font-family:Helvetica;font-size:12px"><span style=3D"font-family:arial,san=
 s-serif;font-size:x-small;color:rgb(0,0,0)"><br></span></div><div style=3D"=
@@ -268,7 +269,7 @@ rgb(0,0,0)">=C2=A0gesucht? Searching for a new home for your startup or sca=
 leup?=C2=A0</span><b style=3D"font-family:arial,sans-serif;font-size:x-smal=
 l;color:rgb(0,0,0)">Apply</b><span style=3D"font-family:arial,sans-serif;fo=
 nt-size:x-small;color:rgb(0,0,0)">=C2=A0for an=C2=A0</span><a href=3D"https=
-://www.example-venue.com/startup-center-muenchen/" style=3D"font-family:arial,sans-=
+://www.venue.example/startup-center-muenchen/" style=3D"font-family:arial,sans-=
 serif;font-size:x-small;color:rgb(17,85,204);font-weight:bold" target=3D"_b=
 lank">startup office</a><b style=3D"font-family:arial,sans-serif;font-size:=
 x-small;color:rgb(0,0,0)">=C2=A0</b><span style=3D"font-family:arial,sans-s=
@@ -276,7 +277,7 @@ erif;font-size:x-small;color:rgb(0,0,0)">at=C2=A0VENUE1!</span><br><font fac=
 e=3D"arial, sans-serif" size=3D"1"><font color=3D"#000000">=F0=9F=9B=8C=C2=
 =A0VENUE1=C2=A0<b>Coliving</b>=C2=A0- DAS Softlanding Paket in M=C3=BCnchen!=
 =C2=A0</font></font><font color=3D"#000000" face=3D"arial, sans-serif" size=
-=3D"1">Max=C2=A0<a href=3D"https://www.example-venue.com/coliving/" style=3D"colo=
+=3D"1">Max=C2=A0<a href=3D"https://www.venue.example/coliving/" style=3D"colo=
 r:rgb(17,85,204)" target=3D"_blank"><b>Coliving</b></a>=C2=A0- THE soft lan=
 ding package in Munich!</font><br><b style=3D"font-family:arial,sans-serif;=
 font-size:x-small;color:rgb(0,0,0)">=F0=9F=92=BC=C2=A0Der=C2=A0</b><span st=
@@ -288,7 +289,7 @@ d of working from home?=C2=A0Join</span><b style=3D"font-family:arial,sans-=
 serif;font-size:x-small;color:rgb(0,0,0)">=C2=A0</b><span style=3D"font-fam=
 ily:arial,sans-serif;font-size:x-small;color:rgb(0,0,0)">our</span><b style=
 =3D"font-family:arial,sans-serif;font-size:x-small;color:rgb(0,0,0)">=C2=A0=
-<a href=3D"https://www.example-venue.com/coworking-muenchen-venue1/" style=3D"color:=
+<a href=3D"https://www.venue.example/coworking-muenchen-venue1/" style=3D"color:=
 rgb(17,85,204)" target=3D"_blank">Coworking</a>=C2=A0</b><span style=3D"fon=
 t-family:arial,sans-serif;font-size:x-small;color:rgb(0,0,0)">community!=C2=
 =A0</span><br><b style=3D"font-family:arial,sans-serif;font-size:x-small;co=
@@ -297,7 +298,7 @@ font=
 -family:arial,sans-serif;font-size:x-small;color:rgb(0,0,0)">aus dem Bereic=
 h Startups, Tech?=C2=A0Meet me at one of our=C2=A0</span><b style=3D"font-f=
 amily:arial,sans-serif;font-size:x-small;color:rgb(0,0,0)"><a href=3D"https=
-://www.example-venue.com/events-at-venue1/" style=3D"color:rgb(17,85,204)" target=3D=
+://www.venue.example/events-at-venue1/" style=3D"color:rgb(17,85,204)" target=3D=
 "_blank">events</a></b><span style=3D"font-family:arial,sans-serif;font=
 -siz=
 e:x-small;color:rgb(0,0,0)">=C2=A0at VENUE1!</span><br><span style=3D"font-f=
@@ -332,16 +333,16 @@ ftst=C3=A4tigkeit verarbeiten wir personenbezogene Daten.=C2=A0</span><span=
  style=3D"color:rgb(121,121,121);font-family:Helvetica;font-size:x-small"><=
 br></span></div><div><span style=3D"color:rgb(121,121,121);font-family:Helv=
 etica;font-size:x-small">Informationen dazu und zu Ihren Rechten finden Sie=
- unter=C2=A0</span><a href=3D"https://www.example-venue.com/datenschutzerklaerung/"=
+ unter=C2=A0</span><a href=3D"https://www.venue.example/datenschutzerklaerung/"=
  style=3D"color:rgb(17,85,204);font-family:Helvetica;font-size:x-small" tar=
-get=3D"_blank">example-venue.com/datenschutzerklaerung</a><span style=3D"color:rgb(=
+get=3D"_blank">venue.example/datenschutzerklaerung</a><span style=3D"color:rgb(=
 121,121,121);font-family:Helvetica;font-size:x-small"><br></span></div><div=
 ><span style=3D"color:rgb(121,121,121);font-family:Helvetica;font-size:x-sm=
 all"><br></span></div><div><span style=3D"color:rgb(121,121,121);font-famil=
 y:Helvetica;font-size:x-small">Gef=C3=B6rdert durch:</span><span style=3D"c=
 olor:rgb(121,121,121);font-family:Helvetica;font-size:x-small"><br></span><=
 /div><div><span style=3D"color:rgb(121,121,121);font-family:Helvetica;font-=
-size:x-small"><br></span></div><div><img src=3D"https://www.example-venue.com/wp-co=
+size:x-small"><br></span></div><div><img src=3D"https://www.venue.example/wp-co=
 ntent/uploads/sites/2/2019/05/Gruenderland-StMWi.png" width=3D"400" height=
 =3D"40" style=3D"color:rgb(0,0,0);font-family:Helvetica;font-size:12px"><br=
 ></div></div></div></div></div></div></div></div></div></div></div></div><b=
@@ -399,15 +400,16 @@ nt-size:9pt;font-family:Arial;color:rgb(0,0,0);background-color:transparent=
 <p dir=3D"ltr" style=3D"line-height:1.38;margin-top:0pt;margin-bottom:0pt">=
 <span style=3D"color:rgb(0,0,0);font-family:Helvetica;font-size:12px">Am Ka=
 rtoffelgarten 14, D-81671 M=C3=BCnchen (Germany)</span></p><div style=3D"fo=
-nt-family:Helvetica;font-size:12px"><a href=3D"https://www.example-venue.com/" styl=
-e=3D"color:rgb(17,85,204)" target=3D"_blank"><font color=3D"#0b5394">Max.=
-com</font></a>=C2=A0<font color=3D"#000000">=C2=A0</font><font color=3D"#00=
+nt-family:Helvetica;font-size:12px"><a href=3D"https://www.venue.example/" styl=
+e=3D"color:rgb(17,85,204)" target=3D"_blank"><font color=3D"#0b5394">venue.=
+example</font></a>=C2=A0<font color=3D"#000000">=C2=A0</font><font color=3D=
+"#00=
 0000">|=C2=A0=C2=A0<a href=3D"https://example.com/" style=
 =3D"color:rgb(17,85,204)" target=3D"_blank">LinkedIn</a>=C2=A0=C2=A0</font>=
 <span style=3D"color:rgb(11,83,148)">|=C2=A0=C2=A0</span><a href=3D"https:/=
 /example.com/meetup" style=3D"color:rgb(17,85,204)" target=
 =3D"_blank">meetup</a>=C2=A0=C2=A0<span style=3D"color:rgb(11,83,148)">|=C2=
-=A0=C2=A0</span><a href=3D"https://www.example-venue.com/das-venue1/anfahrt/" style=
+=A0=C2=A0</span><a href=3D"https://www.venue.example/das-venue1/anfahrt/" style=
 =3D"color:rgb(17,85,204)" target=3D"_blank"><font color=3D"#0b5394">Wegbesc=
 hreibung</font></a></div></div><div style=3D"font-family:Helvetica;font-siz=
 e:12px"><span style=3D"font-family:arial,sans-serif;font-size:x-small;color=
@@ -422,7 +424,7 @@ ly:arial,sans-serif;font-size:x-small;color:rgb(0,0,0)">=C2=A0gesucht? Sear=
 ching for a new home for your startup or scaleup?=C2=A0</span><b style=3D"f=
 ont-family:arial,sans-serif;font-size:x-small;color:rgb(0,0,0)">Apply</b><s=
 pan style=3D"font-family:arial,sans-serif;font-size:x-small;color:rgb(0,0,0=
-)">=C2=A0for an=C2=A0</span><a href=3D"https://www.example-venue.com/startup-center=
+)">=C2=A0for an=C2=A0</span><a href=3D"https://www.venue.example/startup-center=
 -muenchen/" style=3D"font-family:arial,sans-serif;font-size:x-small;color:r=
 gb(17,85,204);font-weight:bold" target=3D"_blank">startup office</a><b styl=
 e=3D"font-family:arial,sans-serif;font-size:x-small;color:rgb(0,0,0)">=C2=
@@ -431,7 +433,7 @@ rgb(0,0,0)">at=C2=A0VENUE1!</span><br><font face=3D"arial, sans-serif" size=
 =3D"1"><font color=3D"#000000">=F0=9F=9B=8C=C2=A0VENUE1=C2=A0<b>Coliving</b>=
 =C2=A0- DAS Softlanding Paket in M=C3=BCnchen!=C2=A0</font></font><font col=
 or=3D"#000000" face=3D"arial, sans-serif" size=3D"1">Max=C2=A0<a href=3D"=
-https://www.example-venue.com/coliving/" style=3D"color:rgb(17,85,204)" target=3D"_=
+https://www.venue.example/coliving/" style=3D"color:rgb(17,85,204)" target=3D"_=
 blank"><b>Coliving</b></a>=C2=A0- THE soft landing package in Munich!</font=
 ><br><b style=3D"font-family:arial,sans-serif;font-size:x-small;color:rgb(0=
 ,0,0)">=F0=9F=92=BC=C2=A0Der=C2=A0</b><span style=3D"font-family:arial,sans=
@@ -442,8 +444,9 @@ king</b><span style=3D"font-family:arial,sans-serif;font-size:x-small;color=
 Join</span><b style=3D"font-family:arial,sans-serif;font-size:x-small;color=
 :rgb(0,0,0)">=C2=A0</b><span style=3D"font-family:arial,sans-serif;font-siz=
 e:x-small;color:rgb(0,0,0)">our</span><b style=3D"font-family:arial,sans-se=
-rif;font-size:x-small;color:rgb(0,0,0)">=C2=A0<a href=3D"https://www.Max.=
-com/coworking-muenchen-venue1/" style=3D"color:rgb(17,85,204)" target=3D"_bl=
+rif;font-size:x-small;color:rgb(0,0,0)">=C2=A0<a href=3D"https://www.venue.=
+example/coworking-muenchen-venue1/" style=3D"color:rgb(17,85,204)" target=
+=3D"_bl=
 ank">Coworking</a>=C2=A0</b><span style=3D"font-family:arial,sans-serif;fon=
 t-size:x-small;color:rgb(0,0,0)">community!=C2=A0</span><br><b style=3D"fon=
 t-family:arial,sans-serif;font-size:x-small;color:rgb(0,0,0)">=F0=9F=8D=B8=
@@ -451,7 +454,7 @@ t-family:arial,sans-serif;font-size:x-small;color:rgb(0,0,0)">=F0=9F=8D=B8=
 ;fon=
 t-size:x-small;color:rgb(0,0,0)">aus dem Bereich Startups, Tech?=C2=A0Meet =
 me at one of our=C2=A0</span><b style=3D"font-family:arial,sans-serif;font-=
-size:x-small;color:rgb(0,0,0)"><a href=3D"https://www.example-venue.com/events-im=
+size:x-small;color:rgb(0,0,0)"><a href=3D"https://www.venue.example/events-im=
 -Max/" style=3D"color:rgb(17,85,204)" target=3D"_blank">events</a></b><=
 span=
  style=3D"font-family:arial,sans-serif;font-size:x-small;color:rgb(0,0,0)">=
@@ -487,8 +490,8 @@ en wir personenbezogene Daten.=C2=A0</span><span style=3D"color:rgb(121,121=
 ,121);font-family:Helvetica;font-size:x-small"><br></span></div><div><span =
 style=3D"color:rgb(121,121,121);font-family:Helvetica;font-size:x-small">In=
 formationen dazu und zu Ihren Rechten finden Sie unter=C2=A0</span><a href=
-=3D"https://www.example-venue.com/datenschutzerklaerung/" style=3D"color:rgb(17,85,=
-204);font-family:Helvetica;font-size:x-small" target=3D"_blank">example-venue.com/d=
+=3D"https://www.venue.example/datenschutzerklaerung/" style=3D"color:rgb(17,85,=
+204);font-family:Helvetica;font-size:x-small" target=3D"_blank">venue.example/d=
 atenschutzerklaerung</a><span style=3D"color:rgb(121,121,121);font-family:H=
 elvetica;font-size:x-small"><br></span></div><div><span style=3D"color:rgb(=
 121,121,121);font-family:Helvetica;font-size:x-small"><br></span></div><div=
@@ -496,7 +499,7 @@ elvetica;font-size:x-small"><br></span></div><div><span style=3D"color:rgb(=
 all">Gef=C3=B6rdert durch:</span><span style=3D"color:rgb(121,121,121);font=
 -family:Helvetica;font-size:x-small"><br></span></div><div><span style=3D"c=
 olor:rgb(121,121,121);font-family:Helvetica;font-size:x-small"><br></span><=
-/div><div><img src=3D"https://www.example-venue.com/wp-content/uploads/sites/2/2019=
+/div><div><img src=3D"https://www.venue.example/wp-content/uploads/sites/2/2019=
 /05/Gruenderland-StMWi.png" width=3D"400" height=3D"40" style=3D"color: rgb=
 (0, 0, 0); font-family: Helvetica; font-size: 12px;"><br></div></div></div>=
 </div></div></div></div></div></div></div></div></div><br></div><br><div cl=
@@ -519,8 +522,8 @@ Gr=C3=BC=C3=9Fe<br>Max</div><div dir=3D"ltr" class=3D"gmail_signature">=
 <div dir=3D"ltr"><span style=3D"color:rgb(34,34,34)">---</span><br style=3D=
 "color:rgb(34,34,34)"><span style=3D"color:rgb(34,34,34)">Example App</span=
 ><br style=3D"color:rgb(34,34,34)"><span style=3D"col=
-or:rgb(34,34,34)"><a href=3D"https://example-app.com/" target=3D"_blank">htt=
-ps://example-app.com/</a></span></div></div></div>
+or:rgb(34,34,34)"><a href=3D"https://app.example/" target=3D"_blank">htt=
+ps://app.example/</a></span></div></div></div>
 </blockquote></div>
 </blockquote></div>
 </blockquote></div>
